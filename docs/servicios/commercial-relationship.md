@@ -167,8 +167,9 @@ curl -sS -X PUT 'https://sio-commercial-relationship-dev.onrender.com/api/v1/com
 | 82 | `PUT` | `/company-suppliers/{company_supplier_id}/with-organization` | Actualizar el proveedor y su organización | `company_suppliers:update`, `perm:party-identity:organization_identities:update` | `WRITE` | [Ver](#82-put-company-supplierscompany_supplier_idwith-organization) |
 | 83 | `POST` | `/companies/{company_id}/company-suppliers/ensure:undo` | Deshacer el proveedor asegurado de una compra fallida (Purchase) | `company_suppliers:ensure` + identidad técnica | `WRITE` | [Ver](#83-post-companiescompany_idcompany-suppliersensureundo) |
 | 84 | `POST` | `/companies/{company_id}/company-customers/ensure:undo` | Deshacer el cliente asegurado de una venta fallida (Sales) | `company_customers:ensure` + identidad técnica | `WRITE` | [Ver](#84-post-companiescompany_idcompany-customersensureundo) |
+| 85 | `POST` | `/companies/{company_id}/pricing-policies:ensure-all` | Poner todas las presentaciones disponibles de la empresa en una política de ganancia | `price_lists:create`, `pricing_policies:create`, `pricing_policies:update` | `WRITE` | [Ver](#85-post-companiescompany_idpricing-policiesensure-all) |
 
-Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización). Las 83 y 84 (deshacer el proveedor o el cliente asegurado cuando la compra o la venta falla, regla D29) tampoco están aún en el contrato desplegado.
+Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización). Las 83 y 84 (deshacer el proveedor o el cliente asegurado cuando la compra o la venta falla, regla D29) tampoco están aún en el contrato desplegado. La 85 (todas las presentaciones en una política, una sola solicitud) está solo en el entorno local.
 
 ## Operaciones
 
@@ -3772,6 +3773,70 @@ curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/co
 
 Respuesta `204` sin cuerpo.
 
+### 85. `POST /companies/{company_id}/pricing-policies:ensure-all`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Poner todas las presentaciones disponibles de la empresa en una política de ganancia |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/pricing-policies:ensure-all` |
+| Permiso | `perm:commercial-relationship:price_lists:create`, `perm:commercial-relationship:pricing_policies:create` y `perm:commercial-relationship:pricing_policies:update` (los mismos de la [81](#81-post-companiescompany_idpricing-policiesensure)) |
+| Alcance | Empresa, con membresía y la empresa `ACTIVE` |
+| Cabeceras | `Authorization`, `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la sesión (`/me/operational-context`) |
+
+Cuerpo (`PricingEnsureAllRequest`; rechaza campos adicionales): `price_list`, igual que en la 81 (`code`, `name`, `description`, `currency_code`, `valid_from`, `valid_to`, `is_default`), y `policy` con solo `name` y `markup_percentage` (de 0 a 1000, con hasta 4 decimales). **No lleva presentaciones**: enviar `company_product_presentation_ids` responde `422`.
+
+Efecto, en una sola solicitud y una sola transacción (todo o nada):
+
+- Busca la lista por `code` y la política por `name` como la 81: si no existen las crea; si existen no las cambia y lo avisa en `warnings` (`PRICE_LIST_FIELDS_IGNORED`, `MARKUP_PERCENTAGE_IGNORED`). Una lista inactiva responde `422 PRICE_LIST_INACTIVE`.
+- Toma **todas** las presentaciones `ACTIVE` y vendibles (`is_sellable = true`) de la empresa y asigna a la política las que le falten.
+- Las que ya están en **otra** política activa de la misma lista no se tocan ni hacen fallar la solicitud: se dejan fuera y salen en `in_other_policy`. Así se puede crear primero una política especial y después esta, que cubre el resto.
+- No cambia precios: el precio de cada presentación se calcula al recibir su siguiente compra (costo × (1 + porcentaje / 100)).
+
+Responde `201` si creó o asignó algo y `200` si todo ya estaba, con `Location` de la política. La respuesta es corta: no lista las presentaciones asignadas, solo los totales.
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/pricing-policies:ensure-all' \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "price_list": {
+      "code": "PUBLICO",
+      "name": "Precios al público",
+      "description": "Lista de precios de venta al público",
+      "currency_code": "COP",
+      "valid_from": null,
+      "valid_to": null,
+      "is_default": true
+    },
+    "policy": {
+      "name": "Margen general 30%",
+      "markup_percentage": "30"
+    }
+  }'
+```
+
+Ejemplo de respuesta `201` (`PricingEnsureAllResponse`; valores ilustrativos y recortados en `price_list` y `policy`, que son los mismos objetos de la 81):
+
+```json
+{
+  "price_list": { "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e", "code": "PUBLICO", "result": "CREATED" },
+  "policy": { "id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f", "name": "Margen general 30%", "markup_percentage": "30.0000", "presentation_count": 4141, "result": "CREATED" },
+  "totals": { "available": 4142, "assigned": 4141, "already_assigned": 0, "in_other_policy": 1 },
+  "in_other_policy": [
+    { "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83", "pricing_policy_id": "d3e4f5a6-b7c8-4d9e-8f0a-1b2c3d4e5f60", "name": "Especial 50%" }
+  ],
+  "warnings": []
+}
+```
+
+Auditoría: la de la 81 (`CREATE_PRICE_LIST`, `CREATE_PRICING_POLICY`, `ASSIGN_PRICING_POLICY_PRESENTATION`), con las asignaciones partidas en eventos de hasta 100 presentaciones para que ninguno pase el tamaño máximo de un evento.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -3805,8 +3870,8 @@ Respuesta `204` sin cuerpo.
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–84 se agregaron después; la 83 y la 84 llegan con el próximo despliegue) |
-| Operaciones documentadas | 84 (las 76 anteriores más las fichas 77–84: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización y los dos `ensure:undo`) |
+| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–85 se agregaron después; la 83 y la 84 llegan con el próximo despliegue y la 85 está solo en el entorno local) |
+| Operaciones documentadas | 85 (las 76 anteriores más las fichas 77–85: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización, los dos `ensure:undo` y la política para todas las presentaciones) |
 | Permisos contrastados con el código | Sí (`api/company_products.py`, `company_product_taxes.py`, `company_customers.py`, `company_suppliers.py`, `company_summaries.py`, `company_product_presentations.py`, `supplier_products.py`, `supplier_payment_conditions.py`, `price_lists.py`, `price_list_items.py`, `applicable_prices.py`, `pricing_policies.py`, `automatic_prices.py`, `company_scope.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado; `api/errors.py`; docstrings de `application/*_service.py`; `domain/pricing_policy.py`, `domain/purchase_tax.py`) |
 | Verificado | Las listas aplican `status=ACTIVE` por defecto; una segunda lista predeterminada en la misma moneda reemplaza a la anterior; `origin: MANUAL` en precios manuales; hasta 1000 presentaciones por cambio de política (100 al crearla) |
