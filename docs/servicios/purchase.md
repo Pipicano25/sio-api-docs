@@ -106,6 +106,7 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
 | 24 | `GET` | `/companies/{company_id}/purchase-reports/period` | Compras del período con totales por categoría | `perm:purchase:purchases:read` | `READ` | [Ver](#24-get-companiescompany_idpurchase-reportsperiod) |
 | 25 | `GET` | `/companies/{company_id}/purchase-history` | Historial de un documento del proveedor: todas sus compras | `perm:purchase:purchases:read` | `READ` | [Ver](#25-get-companiescompany_idpurchase-history) |
 | 26 | `POST` | `/companies/{company_id}/purchase-sequences:ensure-branch` | Dejar numeración a una sucursal (`OC-<código>` si no tiene) | `perm:purchase:purchase_sequences:create` | `WRITE` | [Ver](#26-post-companiescompany_idpurchase-sequencesensure-branch) |
+| 27 | `DELETE` | `/companies/{company_id}/purchase-sequences/{sequence_id}` | Descartar una secuencia que nunca se usó (deshacer el alta de una sucursal) | `perm:purchase:purchase_sequences:create` | `HIGH_RISK` | [Ver](#27-delete-companiescompany_idpurchase-sequencessequence_id) |
 
 ## Objetos
 
@@ -329,6 +330,25 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
 
 Reglas de negocio: referencia inexistente, de otra empresa o incoherente (presentación de otro producto, producto de otro proveedor) → `422 PURCHASE.VALIDATION_ERROR`; existente pero no utilizable (proveedor inactivo o bloqueado, producto no comprable o sin control de inventario, presentación inactiva, método inactivo, condición no vigente, otra moneda) → `409 PURCHASE.REFERENCES_NOT_ELIGIBLE`. Una presentación repetida en dos líneas → `409 DUPLICATE_PRESENTATION_IN_PURCHASE`. Si el producto no tiene tasa de impuesto configurada y no se ajusta en la línea, el borrador se guarda igualmente y el problema se informa al confirmar. `inventory_unit_cost` = (subtotal de la línea − descuento) ÷ `base_quantity`, redondeado a 4 decimales (`ROUND_HALF_UP`), **sin impuestos** (verificado en el código): es el costo que Inventory usa en las capas FIFO.
 
+Todo o nada (regla D29): si el borrador asocia, reactiva o desbloquea el proveedor en Commercial Relationship y después falla (por ejemplo, la condición de pago es de otro proveedor), Purchase deshace ese cambio antes de responder. El error lleva `rollback` (`complete`, `undone`, `kept`) y su `detail` termina en «Se deshizo lo que esta solicitud alcanzó a crear o cambiar: no quedó ningún registro guardado.»; si no se pudo deshacer, dice «No se pudo deshacer todo; quedó guardado: …» con el proveedor. Una caída pasajera de Commercial Relationship se reintenta tres veces. Si el proveedor ya estaba activo, el error sale sin `rollback`.
+
+Respuesta `422` (extracto: organización nueva con la condición de pago de otro proveedor):
+
+```json
+{
+  "code": "PURCHASE.VALIDATION_ERROR",
+  "detail": "La solicitud contiene datos inválidos. Se deshizo lo que esta solicitud alcanzó a crear o cambiar: no quedó ningún registro guardado.",
+  "errors": [
+    {
+      "field": "supplier_payment_condition_id",
+      "message": "La condición de pago pertenece a otro proveedor.",
+      "code": "PAYMENT_CONDITION_OF_OTHER_SUPPLIER"
+    }
+  ],
+  "rollback": {"complete": true, "undone": ["supplier"], "kept": []}
+}
+```
+
 Errores: `403 FORBIDDEN` (también sin el permiso de `override` cuando se envía `tax_percentage`) / `BRANCH_ACCESS_DENIED` / `OPERATIONAL_ACCESS_DENIED`; `404`; `409`; `422` con `errors[].code` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`, `LINES_LIMIT_EXCEEDED`, `QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`, `TAX_PERCENTAGE_OUT_OF_RANGE`, `BASE_UNIT_COST_NOT_POSITIVE`, `PRESENTATION_REQUIRED`…); `503` (`dependency`: `database`, `operational-context`, `commercial-relationship`, `product-catalog`, `party-identity`, `payment-reference`, `inventory`, `keycloak`).
 
 ### 4. `GET /companies/{company_id}/purchases`
@@ -483,7 +503,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 
 ### 6. `PUT /companies/{company_id}/purchases/{purchase_id}`
 
-`WRITE`, solo en `DRAFT`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}`; permiso `perm:purchase:purchases:update`. Cuerpo (`PurchaseUpdateIn`, parcial; todos opcionales): los campos de cabecera de la operación 3 (`branch_id`, `company_supplier_id`, `organization_identity_id`, `operation_date`, `payment_method_id` no admiten `null`; `company_supplier_id` y `organization_identity_id` no van juntos y cambiar el proveedor lo asocia, reactiva o desbloquea igual que al crear; `supplier_payment_condition_id`, `promised_delivery_at`, `supplier_document_number`, `observations` se borran con `null`) y `version` (opcional).
+`WRITE`, solo en `DRAFT`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}`; permiso `perm:purchase:purchases:update`. Cuerpo (`PurchaseUpdateIn`, parcial; todos opcionales): los campos de cabecera de la operación 3 (`branch_id`, `company_supplier_id`, `organization_identity_id`, `operation_date`, `payment_method_id` no admiten `null`; `company_supplier_id` y `organization_identity_id` no van juntos y cambiar el proveedor lo asocia, reactiva o desbloquea igual que al crear, y se deshace si la edición falla después (todo o nada, ver la operación 3); `supplier_payment_condition_id`, `promised_delivery_at`, `supplier_document_number`, `observations` se borran con `null`) y `version` (opcional).
 
 ```json
 {
@@ -1883,6 +1903,28 @@ Ejemplo de respuesta `201` (`SequenceEnsureResponse`; valores ilustrativos):
 
 Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa o inexistente); `409 REFERENCES_NOT_ELIGIBLE` con `BRANCH_INACTIVE`; `409 SEQUENCE_IN_USE` si la serie `OC-<código>` existe pero alguien la desactivó (no se vuelve a crear); `409 SEQUENCE_NOT_CONFIGURED` si Operational Context no informa un código de sucursal utilizable.
 
+### 27. `DELETE /companies/{company_id}/purchase-sequences/{sequence_id}`
+
+| | |
+|---|---|
+| Clasificación | `HIGH_RISK` |
+| URL | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchase-sequences/{sequence_id}` |
+| Permiso | `perm:purchase:purchase_sequences:create` |
+| Alcance | Membresía `ACTIVE` en la empresa |
+
+Borra una secuencia recién creada que nunca asignó números. La llama Operational Context, con el token de quien creó la sucursal, para deshacer la numeración que dejó la operación 26 cuando el alta de la sucursal falla después (todo o nada, regla D29). Solo se puede borrar si la creó el mismo usuario (`created_by` igual al `sub` del token), no cambió desde entonces (`version` 1), no tiene contadores y ninguna compra la usa. Una secuencia que ya numeró una compra tampoco se puede borrar en la base de datos (disparador `tr_purchase_sequences_no_delete`). Deja el evento de auditoría `DELETE_PURCHASE_SEQUENCE` con los valores anteriores. Sin cuerpo.
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS -X DELETE 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchase-sequences/4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `204` sin cuerpo.
+
+Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Context lo toma como ya deshecho); `409 SEQUENCE_DISCARD_NOT_ALLOWED` («Solo se puede descartar una secuencia recién creada por el mismo usuario, sin cambios y que nunca asignó números ni la usa ninguna compra.»); `403 FORBIDDEN` sin el permiso; `403 OPERATIONAL_ACCESS_DENIED` o `404` sin membresía.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -1903,7 +1945,7 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 
 | Servicio | Uso |
 |---|---|
-| Operational Context | Membresía y acceso a la sucursal; código de la sucursal para la numeración automática. Al crear una sucursal llama a la operación 26 |
+| Operational Context | Membresía y acceso a la sucursal; código de la sucursal para la numeración automática. Al crear una sucursal llama a la operación 26 y, si el alta falla después, a la 27 para deshacerla |
 | Commercial Relationship | Proveedor, productos, presentaciones, productos del proveedor, condiciones de pago, tasa de impuesto de compra, políticas de ganancia; recibe los costos de cada recepción |
 | Product Catalog | Unidades y datos globales |
 | Party Identity | Identificación del proveedor para el *snapshot* |
@@ -1915,8 +1957,8 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 26 |
-| Operaciones documentadas | 26 |
+| Operaciones en el OpenAPI desplegado | 26 (la 27 aún no está desplegada) |
+| Operaciones documentadas | 27 |
 | Permisos contrastados con el código | Sí (`api/purchases.py`, `operations.py`, `lifecycle_events.py`, `sequences.py`, `purchase_reports.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/purchases.py`, `domain/lifecycle.py`, `domain/status.py`, OpenAPI desplegado) |
 | Verificado | Lista de compras ordenada por `operation_date` desc, `created_at` desc, `id`; `full_receipt_confirmed: false` → `422 FULL_RECEIPT_NOT_CONFIRMED`; `inventory_unit_cost` sin impuestos |

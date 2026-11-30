@@ -6851,6 +6851,8 @@ Resultados:
 | `422 PRODUCT_CATALOG.PRODUCT_INACTIVE` / `PRESENTATION_INACTIVE` | El producto o la presentación están `INACTIVE` |
 | `503` | El almacenamiento de objetos no responde (no queda registro) |
 
+**Todo o nada (D29).** El archivo se guarda en el almacenamiento antes que el registro en la base. Si el registro falla después de que esta carga escribió el archivo (la base no responde, o la comprobación final lo rechaza, por ejemplo con `PRESENTATION_INACTIVE`), el servicio borra el archivo, siempre que ningún registro lo use. Si el error es de la aplicación, trae `rollback` (`complete`, `undone`, `kept`). Una caída de la base responde `503` sin `rollback`, pero el archivo se borra igual si la base vuelve a tiempo para comprobarlo. Si no se puede comprobar que nadie lo usa, o el almacenamiento no deja borrarlo tras tres intentos, el archivo queda sin registro: nadie lo ve, una carga del mismo contenido lo reutiliza y la reconciliación lo informa.
+
 Ejemplo de solicitud (archivo local `caja-x-100-frente.jpg`):
 
 ```bash

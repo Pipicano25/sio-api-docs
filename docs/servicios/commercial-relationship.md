@@ -165,8 +165,10 @@ curl -sS -X PUT 'https://sio-commercial-relationship-dev.onrender.com/api/v1/com
 | 80 | `POST` | `/companies/{company_id}/company-customers/ensure` | Asegurar el cliente de una venta (Sales) | `company_customers:ensure` + identidad técnica | `WRITE` | [Ver](#80-post-companiescompany_idcompany-customersensure) |
 | 81 | `POST` | `/companies/{company_id}/pricing-policies:ensure` | Crear o completar la lista y su política de ganancia | `price_lists:create`, `pricing_policies:create`, `pricing_policies:update` | `WRITE` | [Ver](#81-post-companiescompany_idpricing-policiesensure) |
 | 82 | `PUT` | `/company-suppliers/{company_supplier_id}/with-organization` | Actualizar el proveedor y su organización | `company_suppliers:update`, `perm:party-identity:organization_identities:update` | `WRITE` | [Ver](#82-put-company-supplierscompany_supplier_idwith-organization) |
+| 83 | `POST` | `/companies/{company_id}/company-suppliers/ensure:undo` | Deshacer el proveedor asegurado de una compra fallida (Purchase) | `company_suppliers:ensure` + identidad técnica | `WRITE` | [Ver](#83-post-companiescompany_idcompany-suppliersensureundo) |
+| 84 | `POST` | `/companies/{company_id}/company-customers/ensure:undo` | Deshacer el cliente asegurado de una venta fallida (Sales) | `company_customers:ensure` + identidad técnica | `WRITE` | [Ver](#84-post-companiescompany_idcompany-customersensureundo) |
 
-Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización).
+Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización). Las 83 y 84 (deshacer el proveedor o el cliente asegurado cuando la compra o la venta falla, regla D29) tampoco están aún en el contrato desplegado.
 
 ## Operaciones
 
@@ -248,6 +250,8 @@ Ejemplo de respuesta `200` (`PaginatedResponse_CompanyProductResponse_`; valores
 ### 4. `POST /companies/{company_id}/company-products`
 
 `WRITE`. URL `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-products`; permiso `company_products:create`. Cuerpo `CompanyProductCreate` y ejemplo en [company_product_id](../parametros/company-product-id.md) (`global_product_id`, `internal_code` 1–60 único por empresa, `display_name` 1–200, `currency_code` 1–10, banderas de inventario y comerciales). Reglas: el producto global debe existir, estar activo y ser elegible (`422 GLOBAL_PRODUCT_NOT_FOUND` / `_INACTIVE` / `_NOT_ELIGIBLE`); una adopción por producto global y empresa (`409 DUPLICATE_ADOPTION`); `409 DUPLICATE_INTERNAL_CODE`; moneda admitida (`422 CURRENCY_NOT_SUPPORTED`); banderas de inventario coherentes (`422 INVENTORY_FLAGS_INVALID`). Al adoptar, el servicio registra el «primer uso» del producto global en Product Catalog con su cuenta técnica.
+
+**Todo o nada (D29).** La marca de primer uso es irreversible, así que se pone después de guardar la adopción. Si Product Catalog no responde, el servicio lo reintenta (tres intentos). Si la marca no se logra (`503` o un rechazo como `422 GLOBAL_PRODUCT_NOT_ELIGIBLE`), el servicio borra la adopción recién guardada. El error trae `rollback` (`complete`, `undone`, `kept`), y `detail` termina con «Se deshizo la adopción: no quedó ningún registro guardado.» Si no se pudo borrar, `rollback.kept` la nombra y `detail` lo dice.
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -1180,6 +1184,8 @@ Ejemplo de respuesta `200` (`PaginatedResponse_CompanyProductPresentationRespons
 ### 27. `POST /companies/{company_id}/company-product-presentations`
 
 `WRITE`. URL `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations`; permiso `company_product_presentations:create`. Cuerpo `CompanyProductPresentationCreate` (ver la guía del parámetro). Reglas: producto empresarial de la empresa y activo (`422 COMPANY_PRODUCT_NOT_FOUND` / `_INACTIVE`); presentación global del mismo producto global, activa y elegible (`422 GLOBAL_PRESENTATION_NOT_FOUND` / `_INACTIVE` / `_NOT_ELIGIBLE` / `_OF_OTHER_PRODUCT`); una adopción por presentación global y empresa (`409 DUPLICATE_PRESENTATION_ADOPTION`); `sku` único por empresa (`409 DUPLICATE_SKU`); las banderas `is_default_purchase`/`is_default_sale` exigen que la presentación sea comprable/vendible y activa (`422 DEFAULT_FLAG_INVALID`, `DEFAULT_REQUIRES_ACTIVE`).
+
+**Todo o nada (D29).** Funciona igual que en la operación 4: primero se guarda la presentación, después se marca su primer uso en Product Catalog (con reintentos) y, si la marca no se logra, se borra la presentación recién adoptada. Si la adopción le había quitado a otra presentación la marca de predeterminada de compra o de venta, esa marca vuelve a la presentación que la tenía, siempre que siga activa y ninguna otra la haya tomado entretanto. El error trae `rollback` con la pieza `company_product_presentation`.
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -3378,6 +3384,8 @@ Efecto: deja la organización como proveedor `ACTIVE` de la empresa y responde c
 - `UNBLOCKED` (`200`): estaba `BLOCKED`;
 - `EXISTING` (`200`): ya estaba `ACTIVE`; no cambia nada.
 
+Con `UNBLOCKED`, `previous_block_reason` trae el motivo del bloqueo que tenía; en los demás casos es `null`. Junto con `version`, Purchase lo usa para deshacer el cambio si la compra no se guarda ([83](#83-post-companiescompany_idcompany-suppliersensureundo)).
+
 Es idempotente y no crea copias. Cada cambio se audita como el alta, la reactivación o el desbloqueo manual. Errores: organización inexistente → `422 ORGANIZATION_IDENTITY_NOT_FOUND`; no activa → `422 ORGANIZATION_IDENTITY_INACTIVE`; la de la propia empresa → `422 SELF_RELATIONSHIP_NOT_ALLOWED`; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. El frontend no la llama.
 
 Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
@@ -3409,7 +3417,8 @@ Ejemplo de respuesta `201` (`SupplierEnsureResponse`; valores ilustrativos):
   "display_name": "Farmacéutica del Valle S.A.",
   "preferred_contact_person_id": null,
   "block_reason": null,
-  "outcome": "CREATED"
+  "outcome": "CREATED",
+  "previous_block_reason": null
 }
 ```
 
@@ -3487,7 +3496,7 @@ Efecto: deja la persona u organización como cliente `ACTIVE` de la empresa y re
 - `REACTIVATED` (`200`): estaba `INACTIVE`;
 - `EXISTING` (`200`): ya estaba `ACTIVE`; no cambia nada.
 
-Es idempotente y no crea copias. Cada cambio se audita como el alta o la reactivación manual. Confirmar una venta no la llama. Errores: identidad inexistente → `422 PERSON_IDENTITY_NOT_FOUND` / `ORGANIZATION_IDENTITY_NOT_FOUND`; no activa → `422 PERSON_IDENTITY_INACTIVE` / `ORGANIZATION_IDENTITY_INACTIVE`; la organización de la propia empresa → `422 SELF_RELATIONSHIP_NOT_ALLOWED`; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. El frontend no la llama.
+Es idempotente y no crea copias. Cada cambio se audita como el alta o la reactivación manual. Si la venta no se guarda, Sales lo deshace con `id`, `outcome` y `version` ([84](#84-post-companiescompany_idcompany-customersensureundo)). Confirmar una venta no la llama. Errores: identidad inexistente → `422 PERSON_IDENTITY_NOT_FOUND` / `ORGANIZATION_IDENTITY_NOT_FOUND`; no activa → `422 PERSON_IDENTITY_INACTIVE` / `ORGANIZATION_IDENTITY_INACTIVE`; la organización de la propia empresa → `422 SELF_RELATIONSHIP_NOT_ALLOWED`; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. El frontend no la llama.
 
 Ejemplo de solicitud (valores ilustrativos; la envía Sales):
 
@@ -3681,6 +3690,88 @@ Ejemplo de respuesta `200` (`SupplierWithOrganizationResponse`; valores ilustrat
 }
 ```
 
+### 83. `POST /companies/{company_id}/company-suppliers/ensure:undo`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Deshacer el proveedor asegurado de una compra fallida |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-suppliers/ensure:undo` |
+| Permiso | `perm:commercial-relationship:company_suppliers:ensure` y **identidad técnica**: solo la identidad técnica de Purchase (`purchase-service`); un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía, como la 78) |
+| Cabeceras | `Authorization` (token `client_credentials` de Purchase), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la compra |
+
+Cuerpo (`SupplierEnsureUndoRequest`; rechaza campos adicionales), con lo que devolvió la [78](#78-post-companiescompany_idcompany-suppliersensure):
+
+- `company_supplier_id` (UUID, obligatorio): el `id` del proveedor;
+- `outcome` (obligatorio): `CREATED`, `REACTIVATED` o `UNBLOCKED` (un `EXISTING` no cambió nada y no se deshace);
+- `version` (entero ≥ 1, obligatorio): la `version` con la que lo dejó la 78;
+- `previous_block_reason` (string, obligatorio con `UNBLOCKED`): el `previous_block_reason` de la 78;
+- `on_behalf_of` (string 1–255, opcional): el `sub` del usuario que compraba; queda como autor.
+
+Efecto (regla D29, todo o nada): Purchase la llama cuando la compra que pidió la 78 no se pudo guardar, para no dejar el proveedor a medias:
+
+- `CREATED`: borra el proveedor recién asociado y audita `DELETE_COMPANY_SUPPLIER` con los valores borrados. Si ya no existe responde igual `204`: no queda nada que deshacer;
+- `REACTIVATED`: lo vuelve a dejar `INACTIVE` (auditado como `DEACTIVATE_COMPANY_SUPPLIER`);
+- `UNBLOCKED`: lo vuelve a dejar `BLOCKED` con `previous_block_reason` (auditado como `BLOCK_COMPANY_SUPPLIER`).
+
+Responde `204` sin cuerpo. Errores: el proveedor cambió después de la 78 (otra `version`) → `409 VERSION_CONFLICT` y no se toca; el recién asociado ya tiene productos o condiciones de pago → `409 ENSURE_UNDO_NOT_ALLOWED` y no se borra; `REACTIVATED` o `UNBLOCKED` de un proveedor que no existe en la empresa → `404 NOT_FOUND`; `UNBLOCKED` sin `previous_block_reason` → `422`; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. En esos casos Purchase informa en su error que el proveedor quedó guardado. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-suppliers/ensure:undo' \
+  -H "Authorization: Bearer $PURCHASE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "company_supplier_id": "e1f2a3b4-c5d6-4e7f-8a9b-0c1d2e3f4a5b",
+    "outcome": "CREATED",
+    "version": 1,
+    "on_behalf_of": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c"
+  }'
+```
+
+Respuesta `204` sin cuerpo.
+
+### 84. `POST /companies/{company_id}/company-customers/ensure:undo`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Deshacer el cliente asegurado de una venta fallida |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-customers/ensure:undo` |
+| Permiso | `perm:commercial-relationship:company_customers:ensure` y **identidad técnica**: solo la identidad técnica de Sales (`sales-service`); un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía, como la 80) |
+| Cabeceras | `Authorization` (token `client_credentials` de Sales), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la venta |
+
+Cuerpo (`CustomerEnsureUndoRequest`; rechaza campos adicionales), con lo que devolvió la [80](#80-post-companiescompany_idcompany-customersensure): `company_customer_id` (UUID, obligatorio: el `id` del cliente), `outcome` (`CREATED` o `REACTIVATED`, obligatorio), `version` (entero ≥ 1, obligatorio) y `on_behalf_of` (string 1–255, opcional: el `sub` del usuario que vendía).
+
+Efecto (regla D29, todo o nada): Sales la llama cuando la venta que pidió la 80 no se pudo guardar. `CREATED` borra el cliente recién registrado y audita `DELETE_COMPANY_CUSTOMER` (si ya no existe, `204` igual); `REACTIVATED` lo vuelve a dejar `INACTIVE` (`DEACTIVATE_COMPANY_CUSTOMER`).
+
+Responde `204` sin cuerpo. Errores: el cliente cambió después de la 80 (otra `version`) → `409 VERSION_CONFLICT` y no se toca; `REACTIVATED` de un cliente que no existe en la empresa → `404 NOT_FOUND`; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Sales):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-customers/ensure:undo' \
+  -H "Authorization: Bearer $SALES_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "company_customer_id": "a4b5c6d7-e8f9-4a0b-9c1d-2e3f4a5b6c7d",
+    "outcome": "CREATED",
+    "version": 1,
+    "on_behalf_of": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c"
+  }'
+```
+
+Respuesta `204` sin cuerpo.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -3695,6 +3786,7 @@ Ejemplo de respuesta `200` (`SupplierWithOrganizationResponse`; valores ilustrat
 | `409 …PRESENTATION_ALREADY_IN_POLICY` | La presentación ya está en otra política de la lista | Retirarla primero |
 | `422 …MARKUP_PERCENTAGE_OUT_OF_RANGE` / `TAX_PERCENTAGE_OUT_OF_RANGE` | Porcentaje fuera de 0–1000 / 0–100 | Corregir |
 | `409 …VERSION_CONFLICT` / `INVALID_STATUS_TRANSITION` | Concurrencia o estado | Recargar |
+| `409 …ENSURE_UNDO_NOT_ALLOWED` | Al deshacer una compra fallida, el proveedor recién asociado ya tiene productos o condiciones de pago | Revisarlo a mano; no se borró |
 | `503` con `dependency` | Operational Context, Product Catalog, Party Identity o Payment Reference caídos | Reintentar |
 
 ## Dependencias
@@ -3713,8 +3805,8 @@ Ejemplo de respuesta `200` (`SupplierWithOrganizationResponse`; valores ilustrat
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 76 |
-| Operaciones documentadas | 76 (74 de negocio en las fichas 3–74, con las cuatro de estado del proveedor agrupadas en la 23, más las 2 de salud) |
+| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–84 se agregaron después; la 83 y la 84 llegan con el próximo despliegue) |
+| Operaciones documentadas | 84 (las 76 anteriores más las fichas 77–84: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización y los dos `ensure:undo`) |
 | Permisos contrastados con el código | Sí (`api/company_products.py`, `company_product_taxes.py`, `company_customers.py`, `company_suppliers.py`, `company_summaries.py`, `company_product_presentations.py`, `supplier_products.py`, `supplier_payment_conditions.py`, `price_lists.py`, `price_list_items.py`, `applicable_prices.py`, `pricing_policies.py`, `automatic_prices.py`, `company_scope.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado; `api/errors.py`; docstrings de `application/*_service.py`; `domain/pricing_policy.py`, `domain/purchase_tax.py`) |
 | Verificado | Las listas aplican `status=ACTIVE` por defecto; una segunda lista predeterminada en la misma moneda reemplaza a la anterior; `origin: MANUAL` en precios manuales; hasta 1000 presentaciones por cambio de política (100 al crearla) |

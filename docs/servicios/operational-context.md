@@ -508,7 +508,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_BranchResponse_`; valores ilustra
 | Clasificación | `WRITE` |
 | URL | `https://sio-operational-context-dev.onrender.com/api/v1/companies/{company_id}/branches` |
 | Permiso | `perm:operational-context:branches:create` |
-| Alcance | Membresía en la empresa (o `platform:administer`); la empresa debe estar `ACTIVE` (`422 COMPANY_INACTIVE`) |
+| Alcance | Membresía `ACTIVE` en la empresa, también para el superadministrador (`403 BRANCH_CREATOR_NOT_MEMBER`, D29); la empresa debe estar `ACTIVE` (`422 COMPANY_INACTIVE`) |
 
 Cuerpo (`BranchCreate`): `code` (string, obligatorio, único por empresa: `409 DUPLICATE_BRANCH_CODE`), `name` (1–160, obligatorio), `email`, `phone` (≤ 40), `address_line`, `country_id`, `administrative_division_id`, `city_id`, `postal_code` (≤ 20), `latitude`, `longitude`, `timezone` (≤ 60; `null` hereda la de la empresa).
 
@@ -553,9 +553,16 @@ Respuesta `201`: `BranchCreatedResponse` = `BranchResponse` + `numbering` + `war
 |---|---|
 | `CREATED` | Se creó la numeración de la sucursal; trae `sequence_id` y `prefix` |
 | `ALREADY_EXISTS` | La sucursal o la empresa ya tenía una secuencia activa (creada a mano): se conserva y tiene prioridad; trae la que aplica |
-| `FAILED` | No se pudo (por ejemplo, el usuario no tiene `perm:purchase:purchase_sequences:create` o el servicio no respondió); `sequence_id` y `prefix` en `null` y un texto en `warnings` |
+| `FAILED` | Desde D29 no aparece en una respuesta `201`: si Purchase o Sales no dejan la numeración, la sucursal no se crea (ver «Todo o nada») |
 
-La sucursal **nunca** falla por la numeración: la escritura en los tres servicios no es atómica y un `FAILED` deja la sucursal creada. En ese caso la numeración se crea sola al confirmar la primera compra o venta de la sucursal. La numeración de ventas es interna: no lleva resolución de facturación de la DIAN (pendiente).
+**Todo o nada (D29).** La sucursal, su numeración de compras y su numeración de ventas se guardan juntas o no se guarda nada:
+
+1. Solo un usuario `ACTIVE` de la empresa crea sus sucursales, porque Purchase y Sales crean la numeración a su nombre y exigen esa membresía. El superadministrador que no es usuario de la empresa recibe `403 BRANCH_CREATOR_NOT_MEMBER` y no se guarda nada; la sucursal la crea el administrador de la empresa.
+2. Si Purchase o Sales no responden, la llamada se reintenta (tres intentos en total).
+3. Si una de las dos sigue sin responder (`503 DEPENDENCY_UNAVAILABLE`) o rechaza la numeración (`409 BRANCH_NUMBERING_FAILED`, con `service` y `reason`), se deshace lo que la solicitud creó, del último al primero: la numeración de compras creada se descarta en Purchase (`DELETE …/purchase-sequences/{id}`, solo si nunca se usó) y la sucursal se elimina (`DELETE_BRANCH` en la auditoría). Una numeración que ya existía (`ALREADY_EXISTS`) no se toca.
+4. El error trae `rollback` (`complete`, `undone`, `kept`) y su mensaje lo dice: «no quedó ningún registro guardado» solo si es cierto; si algo no se pudo deshacer, nombra cada pieza que quedó.
+
+`warnings` queda siempre vacío. La numeración de ventas es interna: no lleva resolución de facturación de la DIAN (pendiente).
 
 Ejemplo de respuesta `201` (`BranchCreatedResponse`; valores ilustrativos):
 
@@ -590,14 +597,33 @@ Ejemplo de respuesta `201` (`BranchCreatedResponse`; valores ilustrativos):
       "prefix": "OC-SUC-01"
     },
     "sales": {
-      "result": "FAILED",
-      "sequence_id": null,
-      "prefix": null
+      "result": "CREATED",
+      "sequence_id": "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
+      "prefix": "FV-SUC-01"
     }
   },
-  "warnings": [
-    "No se pudo crear la numeración de ventas de la sucursal (FORBIDDEN). Se creará sola al confirmar la primera venta."
-  ]
+  "warnings": []
+}
+```
+
+Ejemplo de respuesta `409` cuando Sales rechaza la numeración (Problem Details; valores ilustrativos):
+
+```json
+{
+  "type": "https://sio/errors/operational-context/branch-numbering-failed",
+  "title": "Numeración de la sucursal no creada",
+  "status": 409,
+  "detail": "Sales no dejó crear la numeración de ventas de la sucursal (FORBIDDEN). Se deshizo lo que esta solicitud alcanzó a crear o cambiar: no quedó ningún registro guardado.",
+  "instance": "/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches",
+  "code": "OPERATIONAL_CONTEXT.BRANCH_NUMBERING_FAILED",
+  "service": "sales",
+  "reason": "FORBIDDEN",
+  "rollback": {
+    "complete": true,
+    "undone": ["purchases_numbering", "branch"],
+    "kept": []
+  },
+  "trace_id": "4bf92f3577b34da6a3ce929d0e0e4736"
 }
 ```
 
@@ -2050,6 +2076,8 @@ Ejemplo de respuesta `200` (valores ilustrativos):
 | `422 …GEOGRAPHY_INCOHERENT` / `LOCATION_INACTIVE` / `*_NOT_FOUND` | Ubicación inválida | Usar selectores en cascada de Geography |
 | `422 …IMMUTABLE_FIELD` | Se envió un campo inmutable | Quitarlo del cuerpo |
 | `503` con `dependency` `keycloak`, `party-identity` o `geography` | Dependencia caída | Reintentar |
+| `403 …BRANCH_CREATOR_NOT_MEMBER` | Quien crea la sucursal no es usuario de la empresa (D29) | La crea el administrador de la empresa |
+| `409 …BRANCH_NUMBERING_FAILED` con `rollback` | Purchase o Sales no dejaron la numeración de la sucursal; se deshizo lo creado | Revisar `service` y `reason`, corregir y repetir |
 
 ## Dependencias
 

@@ -102,6 +102,7 @@ curl -sS -X PUT 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e2
 | 22 | `GET` | `/companies/{company_id}/sales-aggregates/by-product` | Ventas efectivas por producto | `perm:sales:sales:read` | `READ` | [Ver](#22-get-companiescompany_idsales-aggregatesby-product) |
 | 23 | `GET` | `/companies/{company_id}/sales-aggregates/by-branch` | Ventas efectivas por sucursal | `perm:sales:sales:read` | `READ` | [Ver](#23-get-companiescompany_idsales-aggregatesby-branch) |
 | 24 | `POST` | `/companies/{company_id}/sale-sequences:ensure-branch` | Dejar numeración a una sucursal (`FV-<código>` si no tiene) | `perm:sales:sale_sequences:create` | `WRITE` | [Ver](#24-post-companiescompany_idsale-sequencesensure-branch) |
+| 25 | `DELETE` | `/companies/{company_id}/sale-sequences/{sequence_id}` | Descartar una secuencia nunca usada (deshacer el alta de una sucursal) | `perm:sales:sale_sequences:create` | `HIGH_RISK` | [Ver](#25-delete-companiescompany_idsale-sequencessequence_id) |
 
 ## Objetos
 
@@ -312,6 +313,7 @@ Respuesta `201` (`SaleResponse` con `lines`; valores ilustrativos):
 Reglas de negocio (verificadas en el código):
 
 - Cliente: exactamente uno de `company_customer_id`, `person_identity_id` u `organization_identity_id` (ninguno → `422 CUSTOMER_REQUIRED`; más de uno → `422 CUSTOMER_REFERENCE_AMBIGUOUS`). Con la persona o la organización, o con un cliente `INACTIVE`, Sales pide a Commercial Relationship con su identidad técnica ([CR 80](commercial-relationship.md#80-post-companiescompany_idcompany-customersensure)) que lo deje activo: si no era cliente lo registra con código `CLI-<número de documento>` y su nombre completo o razón social; si estaba inactivo lo reactiva. La venta guarda ese `company_customer_id`. Identidad inexistente o la organización de la propia empresa → `422` (`PERSON_IDENTITY_NOT_FOUND`, `ORGANIZATION_IDENTITY_NOT_FOUND`, `SELF_RELATIONSHIP_NOT_ALLOWED`); identidad inactiva → `409` (`PERSON_IDENTITY_INACTIVE`, `ORGANIZATION_IDENTITY_INACTIVE`). Confirmar la venta no reactiva: un cliente inactivo al confirmar → `409 CUSTOMER_NOT_ELIGIBLE`.
+- Todo o nada (desde la regla D29): si el borrador falla después de registrar o reactivar el cliente (por ejemplo, un medio de pago o una línea inválidos), Sales lo deshace en Commercial Relationship: el cliente registrado se borra y el reactivado vuelve a quedar inactivo. Un cliente que ya estaba activo no se toca. El error del paso que falló lleva `rollback` (`complete`, `undone`, `kept`) y su mensaje termina en «Se deshizo lo que esta solicitud alcanzó a crear o cambiar: no quedó ningún registro guardado.»; si no se pudo deshacer, en «No se pudo deshacer todo; quedó guardado: …», y `kept` nombra el cliente. Una caída pasajera de Commercial Relationship se reintenta (3 intentos) antes de fallar.
 - Referencias: una referencia inexistente, de otra empresa o incoherente (presentación de otro producto) → `422 SALES.VALIDATION_ERROR`; una referencia existente pero no utilizable (cliente bloqueado, producto no vendible o sin control de inventario, presentación inactiva, método de pago inactivo, lista no aplicable, sin precio vigente, otra moneda) → `409 SALES.REFERENCES_NOT_ELIGIBLE`. Si hay ambas clases, se informa el `422`.
 - Precio: una sola resolución por venta en Commercial Relationship; solo se acepta un precio explícito de la presentación (`PRICE_LIST_ITEM`). Sin precio vigente → `409`.
 - Importes: `subtotal = quantity × unit_price`; `total = subtotal` (sin descuentos ni impuestos).
@@ -531,7 +533,7 @@ Ejemplo de respuesta `200` (`SaleResponse`; valores ilustrativos):
 | Permiso | `perm:sales:sales:update` |
 | Alcance | Empresa + acceso a la sucursal actual y a la nueva |
 
-Cuerpo (`SaleUpdateIn`, parcial; todos opcionales): `branch_id` (UUID), `company_customer_id`, `person_identity_id` u `organization_identity_id` (UUID; para cambiar el cliente, uno solo: más de uno → `422 CUSTOMER_REFERENCE_AMBIGUOUS`; se registra o se reactiva como al crear) y `payment_method_id` (UUID), que no admiten `null`; `observations` (≤ 2000; `null` la borra) y `version` (≥ 1, opcional). Rechaza campos adicionales y los campos prohibidos de la operación 3.
+Cuerpo (`SaleUpdateIn`, parcial; todos opcionales): `branch_id` (UUID), `company_customer_id`, `person_identity_id` u `organization_identity_id` (UUID; para cambiar el cliente, uno solo: más de uno → `422 CUSTOMER_REFERENCE_AMBIGUOUS`; se registra o se reactiva como al crear y, como al crear, se deshace si la edición falla después: todo o nada) y `payment_method_id` (UUID), que no admiten `null`; `observations` (≤ 2000; `null` la borra) y `version` (≥ 1, opcional). Rechaza campos adicionales y los campos prohibidos de la operación 3.
 
 ```json
 {
@@ -1763,7 +1765,29 @@ Ejemplo de respuesta `201` (`SequenceEnsureResponse`; valores ilustrativos):
 }
 ```
 
-Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa o inexistente); `409 REFERENCES_NOT_ELIGIBLE` con `BRANCH_INACTIVE`; `409 SEQUENCE_IN_USE` si la serie `FV-<código>` existe pero alguien la desactivó (no se vuelve a crear); `409 SEQUENCE_NOT_CONFIGURED` si Operational Context no informa un código de sucursal utilizable.
+Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa o inexistente); `409 REFERENCES_NOT_ELIGIBLE` con `BRANCH_INACTIVE`; `409 SEQUENCE_IN_USE` si la serie `FV-<código>` existe pero alguien la desactivó (no se vuelve a crear); `409 SEQUENCE_NOT_CONFIGURED` si Operational Context no informa un código de sucursal utilizable. Si el alta de la sucursal falla después (todo o nada, desde la regla D29), Operational Context descarta la secuencia que esta operación creó con la operación 25.
+
+### 25. `DELETE /companies/{company_id}/sale-sequences/{sequence_id}`
+
+| | |
+|---|---|
+| Clasificación | `HIGH_RISK` |
+| URL | `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sale-sequences/{sequence_id}` |
+| Permiso | `perm:sales:sale_sequences:create` |
+| Alcance | Membresía `ACTIVE` en la empresa |
+
+Descarta (borra) una secuencia recién creada que nunca se usó. La llama Operational Context, con el token de quien creó la sucursal, para deshacer el alta de una sucursal que falló después de dejarle numeración con la operación 24 (todo o nada, desde la regla D29). Solo se borra si la creó el mismo usuario, sigue en `version` 1 y nunca numeró una venta: sin contadores y sin ventas que la referencien. Una secuencia usada nunca se borra; además de la aplicación, lo impide la base de datos (disparador `tr_sale_sequences_no_delete`, migración `0005`). Queda el evento de auditoría `DELETE_SALE_SEQUENCE` con los valores previos. Sin cuerpo.
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS -X DELETE 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sale-sequences/4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `204` sin cuerpo.
+
+Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Context lo toma como ya deshecho); `409 SEQUENCE_DISCARD_NOT_ALLOWED` si la creó otro usuario, cambió (por ejemplo, se desactivó) o ya numeró alguna venta.
 
 ## Errores frecuentes
 
@@ -1779,6 +1803,7 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 | `409 SALES.PRICES_CHANGED` | El precio cambió entre el borrador y la confirmación | Recargar la venta, mostrar precios y volver a confirmar |
 | `409 SALES.INSUFFICIENT_STOCK` / `INVENTORY_REJECTED` | Inventory no pudo aplicar la salida | Revisar disponibilidad (operación 15) |
 | `409 SALES.SEQUENCE_NOT_CONFIGURED` / `SEQUENCE_EXHAUSTED` | La numeración automática de la sucursal está desactivada (o la sucursal no tiene código), o la secuencia se agotó | Reactivar o crear una secuencia (operaciones 16 a 21) |
+| `409 SALES.SEQUENCE_DISCARD_NOT_ALLOWED` | Descartar una secuencia de otro usuario, cambiada o que ya numeró ventas | Desactivarla (operación 20) en lugar de borrarla |
 | `409 SALES.IDEMPOTENCY_KEY_CONFLICT` | Misma clave con otro cuerpo u otra venta | Generar una clave nueva por operación |
 | `422 SALES.SALE_WITHOUT_LINES` | Confirmar un borrador vacío | Agregar líneas |
 | `422 SALES.VALIDATION_ERROR` | Ver `errors[].field` y `errors[].code` | Marcar el campo |
@@ -1788,7 +1813,7 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 
 | Servicio | Uso |
 |---|---|
-| Operational Context | Membresía y acceso a la sucursal (`operational-access`, con el token del usuario); código de la sucursal para la numeración automática. Al crear una sucursal llama a la operación 24 |
+| Operational Context | Membresía y acceso a la sucursal (`operational-access`, con el token del usuario); código de la sucursal para la numeración automática. Al crear una sucursal llama a la operación 24 y, si el alta falla después, a la operación 25 |
 | Commercial Relationship | Cliente, productos, presentaciones y resolución de precios (`applicable-prices/resolve`) |
 | Product Catalog | Unidades y datos globales de los productos |
 | Party Identity | Identificación del cliente para el *snapshot* |
@@ -1801,8 +1826,8 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 24 |
-| Operaciones documentadas | 24 |
+| Operaciones en el OpenAPI desplegado | 25 |
+| Operaciones documentadas | 25 |
 | Permisos contrastados con el código | Sí (`api/sales.py`, `operations.py`, `availability.py`, `sequences.py`, `sales_aggregates.py`, `profitability.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/sales.py`, `api/schemas/sales_aggregates.py`, OpenAPI desplegado) |
 | Verificado | Lista de ventas ordenada por `operation_date` desc, `created_at` desc, `id`; al eliminar una línea las demás conservan su número |
