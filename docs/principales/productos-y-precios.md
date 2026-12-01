@@ -171,7 +171,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].completeness.issues[]` | string[] | Lo que le falta para estar completo: `MISSING_MINIMUM_DATA`, `BASE_UNIT_NOT_FOUND`, `NO_ACTIVE_CATEGORY`, `NO_PRIMARY_CATEGORY`, `NO_ACTIVE_PRESENTATION` (las características son opcionales y no cuentan) |
 | `items[].eligible_for_adoption` | boolean | `true` solo si el producto está `ACTIVE` y completo; solo esos se adoptan |
 | `items[].first_used_at`, `first_use_source` | fecha, string \| null | Primer uso del producto por una empresa; desde entonces la unidad base queda bloqueada |
-| `items[].detail` | null | Siempre `null` en la lista; el detalle completo se pide en la consulta individual con `expand=detail` (PC 53) |
+| `items[].detail` | objeto \| null | `null` salvo que se pida `expand=detail` en la lista; entonces cada producto trae categorías, presentaciones (cada una con sus códigos de barras y las características del producto dentro), grupos y activos, igual que la consulta individual con `expand=detail` (PC 53), y debajo de cada id (`global_brand_id`, `manufacturer_organization_id`, `base_unit_id`, `packaging_type_id`…) el registro al que apunta, con su código y nombre |
 | `page`, `page_size`, `total_records`, `total_pages` | integer | Paginación; `items` vacío cuando no hay coincidencias (no es error) |
 
 ### Posibles errores

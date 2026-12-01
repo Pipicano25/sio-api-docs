@@ -2847,7 +2847,7 @@ Base `…/api/v1/products`. Objeto `ProductResponse`:
 | `completeness` | objeto | `is_complete`, `issues[]` (códigos). Las características son opcionales y no cuentan |
 | `eligible_for_adoption` | boolean | Si una empresa puede adoptarlo en Commercial Relationship |
 | `warnings[]` | `{code, message, matching_product_ids[]}` | Avisos no bloqueantes, por ejemplo posibles duplicados |
-| `detail` | objeto \| null | Solo con `expand=detail`: `categories[]`, `presentations[]`, `identifiers[]`, `attribute_values[]`, `group_assignments[]`, `assets[]` |
+| `detail` | objeto \| null | Solo con `expand=detail` (en la consulta y en el listado): `categories[]`, `presentations[]` (cada una con sus `identifiers[]` y las `attribute_values[]` del producto, copiadas en cada presentación), `group_assignments[]`, `assets[]`; y solo cuando hay algo: `other_identifiers[]` (códigos sin presentación o de una inactiva) y `attribute_values[]` (si el producto no tiene presentaciones activas). Con `expand=detail` también sale debajo de cada id el registro al que apunta: `global_brand`, `manufacturer_organization` (de Party Identity), `base_unit` y, en el detalle, `category`, `packaging_type`, `content_unit`, `group`, `group_type` |
 | `status`, `version`, trazabilidad | — | — |
 
 ### 47. `POST /products/summaries/batch-lookup`
@@ -3033,7 +3033,7 @@ Códigos HTTP:
 | Alcance | Global (catálogo compartido por todas las empresas) |
 | Cabeceras | `Authorization` |
 
-Notas: Filtros: `status`, `search` (≤ 200), `category_id` + `include_descendants`, `brand_id`, `manufacturer_organization_id`, `group_id`, `identifier` (≤ 120; código de barras), `attribute_filters` (repetible, `CODIGO:valor`, con cualquier característica; si no existe, `422 VALIDATION_ERROR`), paginación. Ejemplo completo en [global_product_id](../parametros/global-product-id.md)
+Notas: Filtros: `status`, `search` (≤ 200), `category_id` + `include_descendants`, `brand_id`, `manufacturer_organization_id`, `group_id`, `identifier` (≤ 120; código de barras), `attribute_filters` (repetible, `CODIGO:valor`, con cualquier característica; si no existe, `422 VALIDATION_ERROR`), paginación. Con `expand=detail` cada producto trae su `detail` completo. Ejemplo completo en [global_product_id](../parametros/global-product-id.md)
 
 Parámetros:
 
@@ -3050,6 +3050,7 @@ Parámetros:
 | `attribute_filters` | query | array<string> | No | por defecto `[]` — Filtros `CODIGO:valor` sobre las características de los productos (cualquiera); repetible. | — |
 | `page` | query | integer | No | ≥ 1; por defecto `1` — Número de página solicitado. | — |
 | `page_size` | query | integer | No | ≥ 1; ≤ 100; por defecto `20` — Cantidad de registros por página. | — |
+| `expand` | query | string \| null | No | solo `detail` — Trae en cada producto su detalle completo. | — |
 
 Esta operación no recibe cuerpo.
 

@@ -88,7 +88,7 @@ El alcance se calcula en **cada solicitud** a partir de las membresías `ACTIVE`
 | 32 | `GET` | `/me/operational-context` | Contexto operativo propio | `application_users:read` | `READ` | [Ver](#32-get-meoperational-context) |
 | 33 | `GET` | `/operational-access` | Comprobar acceso operativo | `application_users:read` | `READ` | [Ver](#33-get-operational-access) |
 | 34 | `GET` | `/companies/{company_id}/branch-employees` | Empleados separados por sucursal | `user_branches:read` + `branches:read` + `application_users:read` | `READ` | [Ver](#34-get-companiescompany_idbranch-employees) |
-| 35 | `POST` | `/companies:onboard` | Dar de alta una empresa con su administrador | `companies:create` + `application_users:create` + `platform:administer` | `HIGH_RISK` | [Ver](#35-post-companiesonboard) |
+| 35 | `POST` | `/companies:onboard` | Dar de alta una empresa con su administrador y su sede principal | `companies:create` + `application_users:create` + `platform:administer` | `HIGH_RISK` | [Ver](#35-post-companiesonboard) |
 | 36 | `POST` | `/account/initial-password` | Cambiar la contraseña temporal en el primer ingreso | Ninguno (sin token) | `HIGH_RISK` | [Ver](#36-post-accountinitial-password) |
 | 37 | `POST` | `/companies/{company_id}/employees:onboard` | Registrar un empleado: persona, cuenta y usuario operativo | `application_users:create` | `HIGH_RISK` | [Ver](#37-post-companiescompany_idemployeesonboard) |
 | 38 | `PUT` | `/application-users/{application_user_id}/employee` | Actualizar un empleado: persona, cuenta de Keycloak y usuario operativo | `application_users:update` | `HIGH_RISK` | [Ver](#38-put-application-usersapplication_user_idemployee) |
@@ -471,7 +471,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_BranchResponse_`; valores ilustra
       "id": "e6d7d0c7-a0be-4f4b-8bca-631867ff85c8",
       "company_id": "550e8400-e29b-41d4-a716-446655440000",
       "company_status": "ACTIVE",
-      "code": "SUC-01",
+      "code": "SUC-001",
       "name": "Sucursal Centro",
       "email": "centro@laeconomia.com",
       "phone": "+57 300 123 4567",
@@ -510,7 +510,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_BranchResponse_`; valores ilustra
 | Permiso | `perm:operational-context:branches:create` |
 | Alcance | Membresía `ACTIVE` en la empresa, también para el superadministrador (`403 BRANCH_CREATOR_NOT_MEMBER`, D29); la empresa debe estar `ACTIVE` (`422 COMPANY_INACTIVE`) |
 
-Cuerpo (`BranchCreate`): `code` (string, obligatorio, único por empresa: `409 DUPLICATE_BRANCH_CODE`), `name` (1–160, obligatorio), `email`, `phone` (≤ 40), `address_line`, `country_id`, `administrative_division_id`, `city_id`, `postal_code` (≤ 20), `latitude`, `longitude`, `timezone` (≤ 60; `null` hereda la de la empresa).
+Cuerpo (`BranchCreate`): `code` (string, obligatorio, único por empresa: `409 DUPLICATE_BRANCH_CODE`; desde el 2026-11-30, de 1 a 3 partes de 3 o 4 letras o números sin tilde separadas por guion, como `DAO`, `DAO-PPAL` o `DAO-PPAL-ORI`: así la numeración `OC-<código>` / `FV-<código>` nunca se recorta; otro formato → `422 VALIDATION_ERROR`), `name` (1–160, obligatorio), `email`, `phone` (≤ 40), `address_line`, `country_id`, `administrative_division_id`, `city_id`, `postal_code` (≤ 20), `latitude`, `longitude`, `timezone` (≤ 60; `null` hereda la de la empresa).
 
 ```json
 {
@@ -571,7 +571,7 @@ Ejemplo de respuesta `201` (`BranchCreatedResponse`; valores ilustrativos):
   "id": "b361a654-58d4-422f-8ffe-9699a87e91e3",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
   "company_status": "ACTIVE",
-  "code": "SUC-01",
+  "code": "SUC-001",
   "name": "Sucursal Centro",
   "email": "centro@laeconomia.com",
   "phone": "+57 300 123 4567",
@@ -594,12 +594,12 @@ Ejemplo de respuesta `201` (`BranchCreatedResponse`; valores ilustrativos):
     "purchases": {
       "result": "CREATED",
       "sequence_id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
-      "prefix": "OC-SUC-01"
+      "prefix": "OC-SUC-001"
     },
     "sales": {
       "result": "CREATED",
       "sequence_id": "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
-      "prefix": "FV-SUC-01"
+      "prefix": "FV-SUC-001"
     }
   },
   "warnings": []
@@ -645,7 +645,7 @@ Ejemplo de respuesta `200` (`BranchResponse`; valores ilustrativos):
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
   "company_status": "ACTIVE",
-  "code": "SUC-01",
+  "code": "SUC-001",
   "name": "Sucursal Centro",
   "email": "centro@laeconomia.com",
   "phone": "+57 300 123 4567",
@@ -669,7 +669,7 @@ Ejemplo de respuesta `200` (`BranchResponse`; valores ilustrativos):
 
 ### 12. `PUT /branches/{branch_id}`
 
-`WRITE`. URL `https://sio-operational-context-dev.onrender.com/api/v1/branches/{branch_id}`; permiso `branches:update`. Cuerpo (`BranchUpdate`, parcial): los campos de la operación 10, todos opcionales; `code` y `name` no admiten `null`. `version` es opcional. La empresa de la sucursal es **inmutable**. Geography solo se consulta si cambia la ubicación. Errores: `409 VERSION_CONFLICT`, `409 DUPLICATE_BRANCH_CODE`, `422`.
+`WRITE`. URL `https://sio-operational-context-dev.onrender.com/api/v1/branches/{branch_id}`; permiso `branches:update`. Cuerpo (`BranchUpdate`, parcial): los campos de la operación 10, todos opcionales; `code` y `name` no admiten `null`; un `code` nuevo sigue el formato de la operación 10 (1 a 3 partes de 3 o 4 letras o números), y una sede que ya existía conserva su código aunque no lo cumpla. `version` es opcional. La empresa de la sucursal es **inmutable**. Geography solo se consulta si cambia la ubicación. Errores: `409 VERSION_CONFLICT`, `409 DUPLICATE_BRANCH_CODE`, `422`.
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -678,7 +678,7 @@ curl -sS -X PUT 'https://sio-operational-context-dev.onrender.com/api/v1/branche
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "code": "SUC-01",
+    "code": "SUC-001",
     "name": "Sucursal Centro",
     "email": "centro@laeconomia.com",
     "phone": "+57 300 123 4567",
@@ -700,7 +700,7 @@ Ejemplo de respuesta `200` (`BranchResponse`; valores ilustrativos):
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
   "company_status": "ACTIVE",
-  "code": "SUC-01",
+  "code": "SUC-001",
   "name": "Sucursal Centro",
   "email": "centro@laeconomia.com",
   "phone": "+57 300 123 4567",
@@ -744,7 +744,7 @@ Ejemplo de respuesta `200` (`BranchResponse`; valores ilustrativos):
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
   "company_status": "ACTIVE",
-  "code": "SUC-01",
+  "code": "SUC-001",
   "name": "Sucursal Centro",
   "email": "centro@laeconomia.com",
   "phone": "+57 300 123 4567",
@@ -788,7 +788,7 @@ Ejemplo de respuesta `200` (`BranchResponse`; valores ilustrativos):
   "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
   "company_status": "ACTIVE",
-  "code": "SUC-01",
+  "code": "SUC-001",
   "name": "Sucursal Centro",
   "email": "centro@laeconomia.com",
   "phone": "+57 300 123 4567",
@@ -1606,7 +1606,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_BranchEmployeesResponse_`; valore
   "items": [
     {
       "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
-      "code": "PRINCIPAL",
+      "code": "PPAL",
       "name": "Sede Principal",
       "status": "ACTIVE",
       "employees": [
@@ -1653,16 +1653,17 @@ Un empleado asignado a varias sucursales aparece en cada una; una sucursal sin e
 
 | | |
 |---|---|
-| Clasificación | `HIGH_RISK` · crea la organización, la empresa, la persona, la cuenta de Keycloak y el usuario operativo del administrador |
+| Clasificación | `HIGH_RISK` · crea la organización, la empresa, la persona, la cuenta de Keycloak, el usuario operativo del administrador y la sede principal con su numeración |
 | URL | `https://sio-operational-context-dev.onrender.com/api/v1/companies:onboard` |
 | Permisos | `perm:operational-context:companies:create` **y** `perm:operational-context:application_users:create` **y** `perm:operational-context:platform:administer` (solo `superadmin`) |
-| Keycloak | El token del superadministrador debe traer el rol `manage-users` del cliente `realm-management` (lo tiene el grupo `superadmin`): la cuenta se crea con ese token |
+| Keycloak | El token del superadministrador debe traer el rol `manage-users` del cliente `realm-management` (lo tiene el grupo `superadmin`): la cuenta se crea con ese token, con el correo ya verificado. La cuenta de servicio de Operational Context necesita `perm:purchase:purchase_sequences:create` y `perm:sales:sale_sequences:create` para la numeración de la sede principal |
 | Disponibilidad | Nueva; disponible tras el próximo despliegue de Operational Context |
 
 Reúne en una sola solicitud los pasos que antes se hacían uno por uno: crear la organización en Party Identity
 (operación `POST /organization-identities`), la empresa (operación 4), la persona en Party Identity
-(`POST /person-identities`), la cuenta en Keycloak y el usuario operativo (operación 16). Cada pieza que ya
-existe se reutiliza (`FOUND`) y la que falta se crea (`CREATED`):
+(`POST /person-identities`), la cuenta en Keycloak, el usuario operativo (operación 16) y, desde el 2026-11-30, la
+sede principal: la sede (operación de alta de sucursal), su numeración de compras y de ventas y la asignación del
+administrador a la sede. Cada pieza que ya existe se reutiliza (`FOUND`) y la que falta se crea (`CREATED`):
 
 | Pieza | Se reutiliza si | Si no existe |
 |---|---|---|
@@ -1671,12 +1672,15 @@ existe se reutiliza (`FOUND`) y la que falta se crea (`CREATED`):
 | `person` | Se envía `person_identity_id`, o ya hay una persona con el mismo documento | Se crea en Party Identity |
 | `account` | Ya hay una cuenta con ese `username`: **no se cambia su contraseña**; solo se le agregan los grupos que le falten | Se crea habilitada, con contraseña temporal y la acción obligatoria de cambiarla |
 | `application_user` | La persona ya es usuario activo de la empresa | Se crea con `display_name` y `reference_email` |
+| `branch` | La empresa ya tiene una sede activa con ese `branch.code` (inactiva → `422 BRANCH_INACTIVE`) | Se crea con `branch.code` y `branch.name` (por defecto `PPAL` y «Sede principal» más el nombre comercial de la empresa, o su razón social si no tiene (por ejemplo «Sede principal DAO»)); correo, teléfono, dirección, país, departamento, ciudad, código postal, coordenadas y zona horaria se copian de la empresa |
+| `purchase_numbering` / `sales_numbering` | La sede o la empresa ya tienen numeración activa (`ALREADY_EXISTS`) | Purchase y Sales crean `OC-<código>-000001` y `FV-<código>-000001`. Se piden con la identidad técnica de Operational Context, porque el superadministrador no es miembro de la empresa |
+| `branch_assignment` | El administrador ya está asignado a la sede | Se asigna el administrador a la sede |
 
 Es todo o nada (Constitución D29). Antes de escribir se revisa que la cuenta existente sirva (no es una cuenta de
 servicio ni está deshabilitada). Si un servicio no responde, el paso se reintenta hasta tres veces; un rechazo por
 datos no se reintenta. Si un paso falla, se deshace en orden inverso lo que **esta solicitud** creó: la cuenta de
-Keycloak (o los grupos que se le agregaron a una cuenta existente), la persona, la empresa y la organización; lo que
-ya existía (`FOUND`) no se toca. La respuesta de error trae en `failed_step` el paso que falló, en `onboarding` el
+Keycloak (o los grupos que se le agregaron a una cuenta existente), la persona, la empresa y la organización, y
+antes de ellas la numeración creada, la sede y el usuario operativo; lo que ya existía (`FOUND`) no se toca. La respuesta de error trae en `failed_step` el paso que falló, en `onboarding` el
 resultado de cada pieza (`ROLLED_BACK` para lo deshecho, `FAILED`, `NOT_STARTED`, `FOUND`) y en `rollback`
 `complete`, `undone` y `kept`. El mensaje termina en «no quedó ningún registro guardado» solo si es cierto; si
 deshacer también falló, nombra lo que quedó guardado (`kept`, con el motivo). Al corregir la causa se repite la
@@ -1712,6 +1716,8 @@ Cuerpo (`CompanyOnboardingRequest`):
 | `admin.account.groups` | string[] \| null | No | Por defecto `admin`, `Compras`, `Ventas`, `Inventario`. Solo esos cuatro; `superadmin` → `422 GROUP_NOT_ALLOWED` | — |
 | `admin.display_name` | string \| null | No | 1–160; por defecto, nombres y apellidos de la persona | — |
 | `admin.reference_email` | email \| null | No | Por defecto, `admin.account.email` | — |
+| `branch.code` | string | No | Código de la sede, en mayúsculas; por defecto `PPAL`. De 1 a 3 partes de 3 o 4 letras o números separadas por guion (p. ej. `DAO-PPAL-ORI`); otro formato → `422 VALIDATION_ERROR` antes de crear nada. Da el prefijo de la numeración | — |
+| `branch.name` | string \| null | No | 1–160; por defecto «Sede principal» más el nombre comercial de la empresa, o su razón social si no tiene (por ejemplo «Sede principal DAO») | — |
 
 Ejemplo de solicitud (los ids de país, departamento y ciudad se toman de Geography antes de enviarla):
 
@@ -1765,6 +1771,10 @@ curl -sS -X POST 'https://sio-operational-context-dev.onrender.com/api/v1/compan
       },
       "display_name": "Laura Gómez",
       "reference_email": "admin@ferreteria-ejemplo.test"
+    },
+    "branch": {
+      "code": "PPAL",
+      "name": "Sede principal DAO"
     }
   }'
 ```
@@ -1790,6 +1800,10 @@ Ejemplo de respuesta `201` (valores ilustrativos):
     "must_change_password": true
   },
   "application_user": { "result": "CREATED", "application_user_id": "7c6b5a49-3827-4615-a4b3-c2d1e0f9a8b7" },
+  "branch": { "result": "CREATED", "branch_id": "8d7c6b5a-4938-4271-b6a5-d4c3b2a19087", "code": "PPAL" },
+  "purchase_numbering": { "result": "CREATED", "sequence_id": "9e8d7c6b-5a49-4382-a7b6-e5d4c3b2a190", "prefix": "OC-PPAL" },
+  "sales_numbering": { "result": "CREATED", "sequence_id": "a09e8d7c-6b5a-4493-b8c7-f6e5d4c3b2a1", "prefix": "FV-PPAL" },
+  "branch_assignment": { "result": "CREATED", "user_branch_id": "b1a09e8d-7c6b-45a4-89d8-a7f6e5d4c3b2" },
   "next_step": "Entregue al administrador su usuario y su contraseña temporal por un canal seguro: no se vuelve a mostrar. ..."
 }
 ```
@@ -1805,7 +1819,9 @@ Una cuenta que ya existía responde `"account": {"result": "FOUND", "keycloak_us
 | `422 …IDENTITY_REJECTED` (con `provider_code` y `provider_errors`) | Party Identity rechazó la organización o la persona (sigla sin regla, NIT con dígito inválido…) | Corregir el campo indicado en `errors[0].field` |
 | `422 …ORGANIZATION_IDENTITY_INACTIVE` / `PERSON_IDENTITY_INACTIVE` | Ya existe con ese documento, pero inactiva | Reactivarla en Party Identity |
 | `422 …GROUP_NOT_ALLOWED` / `PASSWORD_POLICY` | Grupo fuera de la lista o contraseña temporal débil | Corregir el cuerpo |
-| `503` con `dependency` | Party Identity, Geography o Keycloak no respondió | Repetir la misma solicitud |
+| `409 …BRANCH_NUMBERING_FAILED` (con `service` y `reason`) | Purchase o Sales no dejó crear la numeración de la sede principal (por ejemplo, falta el permiso a la cuenta de servicio) | Revisar el motivo; se deshizo todo |
+| `422 …BRANCH_INACTIVE` | La empresa ya tiene una sede inactiva con ese código | Reactivarla o enviar otro `branch.code` |
+| `503` con `dependency` | Party Identity, Geography, Keycloak, Purchase o Sales no respondió | Repetir la misma solicitud |
 
 ### 36. `POST /account/initial-password`
 

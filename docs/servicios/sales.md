@@ -1720,9 +1720,11 @@ Ejemplo de respuesta `200` (`ByBranchOut`; valores ilustrativos):
 | Clasificación | `WRITE` |
 | URL | `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sale-sequences:ensure-branch` |
 | Permiso | `perm:sales:sale_sequences:create` |
-| Alcance | Membresía `ACTIVE` en la empresa |
+| Alcance | Membresía `ACTIVE` en la empresa, o la identidad técnica de Operational Context |
 
 Deja numeración de ventas a una sucursal. Si la sucursal ya tiene una secuencia activa, o la empresa tiene una para todas sus sucursales, no crea nada y responde `200` con esa (`ALREADY_EXISTS`): las secuencias creadas a mano conservan su prioridad. Si no hay ninguna, crea `FV-<código de la sucursal>` (código y prefijo iguales, separador `-`, 6 dígitos, sin reinicio, sin máximo) y responde `201` (`CREATED`). Es numeración **interna**: no lleva resolución de facturación de la DIAN (prefijo, rango y vigencia autorizados), que queda pendiente para la facturación electrónica. La llama Operational Context al crear una sucursal; también la usa la confirmación cuando falta numeración.
+
+También acepta la identidad técnica de Operational Context (token `client_credentials` del cliente `operational-context-service`, configurable con `NUMBERING_TECHNICAL_CLIENT_ID`), que usa el alta de una empresa (`POST /companies:onboard`) para dejar numeración a la sede principal cuando quien la da de alta todavía no es miembro. A esa identidad no se le exige membresía, la secuencia queda con su `sub` en `created_by` y la auditoría va sin `application_user_id`. Cualquier otra cuenta de servicio recibe `403`.
 
 Cuerpo (`SequenceEnsureIn`): `branch_id` (UUID, obligatorio).
 
@@ -1774,9 +1776,11 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 | Clasificación | `HIGH_RISK` |
 | URL | `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sale-sequences/{sequence_id}` |
 | Permiso | `perm:sales:sale_sequences:create` |
-| Alcance | Membresía `ACTIVE` en la empresa |
+| Alcance | Membresía `ACTIVE` en la empresa, o la identidad técnica de Operational Context |
 
 Descarta (borra) una secuencia recién creada que nunca se usó. La llama Operational Context, con el token de quien creó la sucursal, para deshacer el alta de una sucursal que falló después de dejarle numeración con la operación 24 (todo o nada, desde la regla D29). Solo se borra si la creó el mismo usuario, sigue en `version` 1 y nunca numeró una venta: sin contadores y sin ventas que la referencien. Una secuencia usada nunca se borra; además de la aplicación, lo impide la base de datos (disparador `tr_sale_sequences_no_delete`, migración `0005`). Queda el evento de auditoría `DELETE_SALE_SEQUENCE` con los valores previos. Sin cuerpo.
+
+También acepta la identidad técnica de Operational Context (`operational-context-service`), que usa el alta de una empresa para deshacer la numeración de la sede principal: solo descarta las secuencias que esa misma identidad creó, sin exigir membresía. Cualquier otra cuenta de servicio recibe `403`.
 
 Ejemplo de solicitud (valores ilustrativos):
 

@@ -1856,9 +1856,11 @@ Errores: sin `supplier_document_number` → `422 PURCHASE.VALIDATION_ERROR`; sin
 | Clasificación | `WRITE` |
 | URL | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchase-sequences:ensure-branch` |
 | Permiso | `perm:purchase:purchase_sequences:create` |
-| Alcance | Membresía `ACTIVE` en la empresa |
+| Alcance | Membresía `ACTIVE` en la empresa, o la identidad técnica de Operational Context |
 
 Deja numeración de compras a una sucursal. Si la sucursal ya tiene una secuencia activa, o la empresa tiene una para todas sus sucursales, no crea nada y responde `200` con esa (`ALREADY_EXISTS`): las secuencias creadas a mano conservan su prioridad. Si no hay ninguna, crea `OC-<código de la sucursal>` (código y prefijo iguales, separador `-`, 6 dígitos, sin reinicio, sin máximo) y responde `201` (`CREATED`). La llama Operational Context al crear una sucursal; también la usa la confirmación cuando falta numeración.
+
+También acepta la identidad técnica de Operational Context (token `client_credentials` del cliente `operational-context-service`, configurable con `NUMBERING_TECHNICAL_CLIENT_ID`), que usa el alta de una empresa (`POST /companies:onboard`) para dejar numeración a la sede principal cuando quien la da de alta todavía no es miembro. A esa identidad no se le exige membresía, la secuencia queda con su `sub` en `created_by` y la auditoría va sin `application_user_id`. Cualquier otra cuenta de servicio recibe `403`.
 
 Cuerpo (`SequenceEnsureIn`): `branch_id` (UUID, obligatorio).
 
@@ -1910,9 +1912,11 @@ Errores: `422 VALIDATION_ERROR` con `BRANCH_NOT_FOUND` (sucursal de otra empresa
 | Clasificación | `HIGH_RISK` |
 | URL | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchase-sequences/{sequence_id}` |
 | Permiso | `perm:purchase:purchase_sequences:create` |
-| Alcance | Membresía `ACTIVE` en la empresa |
+| Alcance | Membresía `ACTIVE` en la empresa, o la identidad técnica de Operational Context |
 
 Borra una secuencia recién creada que nunca asignó números. La llama Operational Context, con el token de quien creó la sucursal, para deshacer la numeración que dejó la operación 26 cuando el alta de la sucursal falla después (todo o nada, regla D29). Solo se puede borrar si la creó el mismo usuario (`created_by` igual al `sub` del token), no cambió desde entonces (`version` 1), no tiene contadores y ninguna compra la usa. Una secuencia que ya numeró una compra tampoco se puede borrar en la base de datos (disparador `tr_purchase_sequences_no_delete`). Deja el evento de auditoría `DELETE_PURCHASE_SEQUENCE` con los valores anteriores. Sin cuerpo.
+
+También acepta la identidad técnica de Operational Context (`operational-context-service`), que usa el alta de una empresa para deshacer la numeración de la sede principal: solo descarta las secuencias que esa misma identidad creó, sin exigir membresía. Cualquier otra cuenta de servicio recibe `403`.
 
 Ejemplo de solicitud (valores ilustrativos):
 
