@@ -69,7 +69,7 @@ Respuesta `200` (modelo `PaginatedResponse[CompanyProductResponse]`; valores ilu
 }
 ```
 
-**Campo exacto:** `items[].id`. Para vender, filtra `is_sellable=true`; para comprar, `is_purchasable=true`. `global_product_id` enlaza con el [producto del catálogo global](global-product-id.md). `purchase_tax_percentage` es la tasa de impuesto de compra con 4 decimales; `null` significa sin configurar y Compras no confirmará compras del producto hasta configurarla con la [API 13 de Productos y precios](../principales/productos-y-precios.md#13-configurar-el-impuesto-de-compra-del-producto). Un producto concreto se consulta con la [API 10](../principales/productos-y-precios.md#10-consultar-un-producto-de-la-empresa).
+**Campo exacto:** `items[].id`. Para vender, filtra `is_sellable=true`; para comprar, `is_purchasable=true`. `global_product_id` enlaza con el [producto del catálogo global](global-product-id.md). `purchase_tax_percentage` es la tasa de impuesto de compra configurada en el producto con 4 decimales (`null` significa sin configurar; se configura con la [API 13 de Productos y precios](../principales/productos-y-precios.md#13-configurar-el-impuesto-de-compra-del-producto)). Compras ya no la usa para calcular: cada línea de compra trae su propia `tax_percentage` obligatoria, y este dato puede servir para prellenarla. Un producto concreto se consulta con la [API 10](../principales/productos-y-precios.md#10-consultar-un-producto-de-la-empresa).
 
 **Alternativa para pantallas de consulta:** [Product Inventory Query](../servicios/product-inventory-query.md) devuelve en una sola llamada el producto empresarial con precios y existencias (`GET /companies/{company_id}/product-overviews`); allí el identificador aparece también como `company_product_id`.
 
@@ -164,4 +164,4 @@ La respuesta `201` devuelve el producto empresarial con cabecera `Location: /api
 |---|---|
 | `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` | El producto no pertenece a la empresa o el usuario no tiene membresía |
 | `409 SALES.REFERENCES_NOT_ELIGIBLE` / `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Producto `INACTIVE`, no vendible o no comprable, o la presentación no pertenece a ese producto |
-| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` al confirmar una compra | El producto tiene `purchase_tax_percentage: null` y la línea no trae tasa propia |
+| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` al confirmar una compra | Solo en borradores anteriores a la tasa obligatoria por línea: la línea quedó sin tasa; volver a guardarla con `tax_percentage` |

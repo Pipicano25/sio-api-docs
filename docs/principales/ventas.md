@@ -223,7 +223,7 @@ curl -X GET \
 | `product_type` | string (≤ 20) | No | Tipo de producto | Código de tipo tal como lo devuelve `product_type`; p. ej. `GOOD` | `&product_type=GOOD` | `product_type` de una respuesta anterior de esta API |
 | `has_image` | boolean | No | Solo productos con o sin imagen (spec 024, pendiente de despliegue: al menos una presentación con imagen principal; la imagen pasa a `presentations[]`, ver [Product Inventory Query](../servicios/product-inventory-query.md#imágenes-por-presentación-spec-024-pendiente-de-despliegue)) | `true` o `false`; p. ej. `true` | `&has_image=true` | Interfaz |
 | `stock_state` | `IN_STOCK` \| `OUT_OF_STOCK` | No | Solo productos con o sin existencias en la sucursal; requiere `perm:product-inventory-query:stock:read` | Uno de: `IN_STOCK`, `OUT_OF_STOCK`; p. ej. `IN_STOCK` | `&stock_state=IN_STOCK` | Interfaz |
-| `price_list_id` | UUID | No | Lista de precios con la que se resuelve `presentations[].price`; sin este filtro se usa la lista por defecto | UUID de una lista de precios; p. ej. `5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `&price_list_id=5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `items[].id` de la [API 3](#3-consultar-las-listas-de-precios-de-la-empresa) (lista las listas de precios de la empresa; errores en §3) |
+| `price_list_id` | UUID | No | Lista de precios cuyo precio va primero en `presentations[].prices`; sin este filtro va primero el de la lista por defecto (o el más alto si no hay) | UUID de una lista de precios; p. ej. `5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `&price_list_id=5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `items[].id` de la [API 3](#3-consultar-las-listas-de-precios-de-la-empresa) (lista las listas de precios de la empresa; errores en §3) |
 | `sort` | string | No | Orden | Uno de: `display_name`, `internal_code`, `created_at`, con sufijo opcional `:asc` o `:desc`; sin `sort`, `display_name:asc` (por defecto con `search`); p. ej. `display_name:asc` | `&sort=display_name:asc` | Interfaz |
 
 Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-product-inventory-query-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/product-overviews?search=acetaminofen&status=ACTIVE&page_size=20`
@@ -271,13 +271,17 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
           "is_sellable": true,
           "base_quantity_factor": "1.0000",
           "stock": {"whole_units": 800, "remainder_base_quantity": "0.0000"},
-          "price": {
-            "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-            "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
-            "unit_price": "800.00",
-            "currency_code": "COP",
-            "resolution": "PRICE_LIST_ITEM"
-          }
+          "prices": [
+            {
+              "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+              "price_list_code": "PUBLICO",
+              "price_list_name": "Precios al público",
+              "is_default": true,
+              "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+              "unit_price": "800.00",
+              "currency_code": "COP"
+            }
+          ]
         }
       ],
       "stock": {
@@ -318,10 +322,10 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].presentations[].company_product_presentation_id` | UUID | El `company_product_presentation_id` de la línea de venta (API 6 y 7) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
 | `items[].presentations[].code`, `name`, `sku`, `base_quantity_factor` | string | Presentación a mostrar; `base_quantity_factor` son las unidades base que contiene (4 decimales) |
 | `items[].presentations[].status`, `is_sellable` | string, boolean | Solo las presentaciones `ACTIVE` y vendibles se aceptan en la venta |
-| `items[].presentations[].price` | objeto \| null | Precio vigente por unidad de presentación en la lista por defecto (o en `price_list_id`). `null` si el token no tiene `perm:commercial-relationship:price_list_items:read` |
-| `items[].presentations[].price.price_list_id`, `price_list_item_id` | UUID \| null | Lista y precio aplicados; `price_list_id` es el valor que se envía en la línea si el vendedor elige este precio |
-| `items[].presentations[].price.unit_price`, `currency_code` | string \| null, string | Precio a mostrar (2 decimales) y moneda |
-| `items[].presentations[].price.resolution` | string | `PRICE_LIST_ITEM` (hay precio), `NO_PRICE_IN_LIST`, `NO_APPLICABLE_PRICE_LIST` o `PRICE_LIST_NOT_APPLICABLE`; en los tres últimos `unit_price` es `null` y la presentación **no se puede vender** con esa lista (Sales respondería `409 SALES.REFERENCES_NOT_ELIGIBLE`) |
+| `items[].presentations[].prices` | arreglo | Precio vigente por unidad de presentación en cada lista que lo tiene. El primero es el que se usaría (el de `price_list_id`; si no, el de la lista por defecto; si no hay o no tiene precio, el más alto); después, los demás de mayor a menor. `[]` si no tiene precio en ninguna lista: la presentación **no se puede vender** todavía. No aparece si el token no tiene `perm:commercial-relationship:price_list_items:read` |
+| `items[].presentations[].prices[].price_list_id`, `price_list_item_id` | UUID | Lista y precio; `price_list_id` es el valor que se envía en la línea si el vendedor elige este precio |
+| `items[].presentations[].prices[].price_list_code`, `price_list_name`, `is_default` | string, string, boolean | Lista a mostrar y si es la predeterminada |
+| `items[].presentations[].prices[].unit_price`, `currency_code` | string, string | Precio a mostrar (2 decimales) y moneda |
 | `items[].stock` | objeto \| null | Existencias de la sucursal en unidad base. `null` si el token no tiene `perm:product-inventory-query:stock:read` |
 | `items[].stock.branches[].base_quantity`, `balance_state` | string, string | Saldo disponible en la sucursal (4 decimales) y `REGISTERED` (hay saldo registrado, aunque sea cero) o `NOT_REGISTERED` |
 | `items[].stock.branches[].minimum_stock`, `minimum_state` | string \| null | Política de mínimo; solo con `perm:inventory:product-policies:read` (`NO_POLICY`, `BELOW_MINIMUM`, `AT_MINIMUM`, `ABOVE_MINIMUM`) |
@@ -771,7 +775,7 @@ curl -X POST \
 | `lines` | array | No; por defecto `[]` | Líneas iniciales, máximo 100 (`LINES_LIMIT_EXCEEDED`) | ver filas siguientes | Interfaz |
 | `lines[].company_product_id` | UUID | Sí | Producto empresarial `ACTIVE`, vendible y controlado por inventario | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].company_product_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (busca productos con precio y existencias; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
 | `lines[].company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y vendible de ese mismo producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].presentations[].company_product_presentation_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (presentaciones vendibles del producto; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
-| `lines[].price_list_id` | UUID \| null | No; por defecto `null` | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].price.price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
+| `lines[].price_list_id` | UUID \| null | No; por defecto `null` | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].prices[].price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
 | `lines[].quantity` | number \| string | Sí | Cantidad en unidades de la presentación; mayor que cero, máximo 4 decimales | `"2"` | Interfaz (cantidad que escribe el vendedor) |
 | `lines[].discount_amount` | number \| string | No; por defecto `0` | Descuento de la línea; en el MVP solo se admite `0` | `0` | No se envía |
 | `lines[].tax_amount` | number \| string | No; por defecto `0` | Impuesto de la línea; en el MVP solo se admite `0` | `0` | No se envía |
@@ -1016,7 +1020,7 @@ curl -X POST \
 |---|---|---|---|---|---|
 | `company_product_id` | UUID | Sí | Producto empresarial `ACTIVE`, vendible y controlado por inventario | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].company_product_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (busca productos con precio y existencias; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
 | `company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y vendible de ese mismo producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].presentations[].company_product_presentation_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (presentaciones vendibles del producto; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
-| `price_list_id` | UUID \| null | No; por defecto `null` | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].price.price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
+| `price_list_id` | UUID \| null | No; por defecto `null` | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].prices[].price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
 | `quantity` | number \| string | Sí | Cantidad en unidades de la presentación; mayor que cero, máximo 4 decimales | `"2"` | Interfaz (cantidad que escribe el vendedor) |
 | `discount_amount` | number \| string | No; por defecto `0` | Descuento de la línea; en el MVP solo se admite `0` | `0` | No se envía |
 | `tax_amount` | number \| string | No; por defecto `0` | Impuesto de la línea; en el MVP solo se admite `0` | `0` | No se envía |
@@ -1223,7 +1227,7 @@ curl -X PUT \
 |---|---|---|---|---|---|
 | `company_product_id` | UUID | No; no admite `null` | Producto empresarial `ACTIVE`, vendible y controlado por inventario | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].company_product_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (busca productos con precio y existencias; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
 | `company_product_presentation_id` | UUID | No; no admite `null` | Presentación `ACTIVE` y vendible de ese mismo producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].presentations[].company_product_presentation_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (presentaciones vendibles del producto; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
-| `price_list_id` | UUID \| null | No; si se omite, se conserva | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].price.price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
+| `price_list_id` | UUID \| null | No; si se omite, se conserva | Lista de precios del precio que eligió el vendedor; con `null` Sales usa la lista por defecto de la empresa | `7a8b9c0d-1e2f-4a3b-9c4d-5e6f7a8b9c0d` | `items[].price_list_id` del precio elegido en la [API 4](#4-consultar-los-precios-vigentes-de-una-presentación) (precios vigentes de la presentación; errores en §4) o `items[].presentations[].prices[].price_list_id` de la [API 2](#2-buscar-productos-con-precio-y-existencias-en-la-sucursal) (precio de la lista por defecto; errores en §2); `null` si el vendedor no eligió precio |
 | `quantity` | number \| string | No; no admite `null` | Cantidad en unidades de la presentación; mayor que cero, máximo 4 decimales | `"5"` | Interfaz (cantidad que escribe el vendedor) |
 | `discount_amount` | number \| string | No; no admite `null` | Descuento de la línea; en el MVP solo se admite `0` | `0` | No se envía |
 | `tax_amount` | number \| string | No; no admite `null` | Impuesto de la línea; en el MVP solo se admite `0` | `0` | No se envía |

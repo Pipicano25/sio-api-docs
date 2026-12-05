@@ -65,7 +65,7 @@ Convenciones de todo el módulo:
 
 Devuelve en una sola consulta el catálogo de la empresa con lo que necesita una pantalla de productos de ventas, compras o inventario: nombre, códigos, marca, categorías, identificadores (códigos de barras), imagen, presentaciones con su precio en la lista indicada y existencias por sucursal. Product Inventory Query no guarda datos: los combina desde Commercial Relationship (productos, presentaciones y precios), Product Catalog (datos globales e imagen) e Inventory (existencias y mínimos). **No devuelve costos.**
 
-Efectos verificados en el código: la respuesta incluye o **omite** bloques según los permisos del usuario, nunca los envía con `null` por falta de permiso. `presentations[].price` aparece solo con `perm:commercial-relationship:price_list_items:read`; `stock` solo con `perm:product-inventory-query:stock:read`; `stock.branches[].minimum_stock` y `minimum_state` solo con `perm:inventory:product-policies:read`. Un producto sin control de inventario trae `stock: null`. La paginación es por cursor: no hay total de registros; se pide la página siguiente con `cursor` igual al `next_cursor` recibido. Si cambian los filtros, el orden o `page_size`, o el cursor venció (900 s), la respuesta trae `pagination_reset: true` y empieza desde la primera página. Si la consulta alcanza el límite de trabajo (5 s), responde con `partial: true` y un `next_cursor` para continuar. No escribe nada ni genera auditoría.
+Efectos verificados en el código: la respuesta incluye o **omite** bloques según los permisos del usuario, nunca los envía con `null` por falta de permiso. `presentations[].prices` aparece solo con `perm:commercial-relationship:price_list_items:read`; `stock` solo con `perm:product-inventory-query:stock:read`; `stock.branches[].minimum_stock` y `minimum_state` solo con `perm:inventory:product-policies:read`. Un producto sin control de inventario trae `stock: null`. La paginación es por cursor: no hay total de registros; se pide la página siguiente con `cursor` igual al `next_cursor` recibido. Si cambian los filtros, el orden o `page_size`, o el cursor venció (900 s), la respuesta trae `pagination_reset: true` y empieza desde la primera página. Si la consulta alcanza el límite de trabajo (5 s), responde con `partial: true` y un `next_cursor` para continuar. No escribe nada ni genera auditoría.
 
 Antes necesita: `company_id` con membresía `ACTIVE`; para la variante por sucursal, un `branch_id` de esa empresa. No exige asignación a la sucursal. Para mostrar precios, el `price_list_id` de la lista elegida ([price_list_id](../parametros/price-list-id.md)).
 
@@ -104,7 +104,7 @@ curl -X GET \
 |---|---|---|---|---|---|---|
 | `search` | string (≤ 200) | No | Búsqueda en el nombre, `internal_code`, `reference_code` o SKU de presentación | Texto libre; p. ej. `acetaminofen` o `PRD-0001` | `?search=acetaminofen` | Interfaz (texto que escribe el usuario) |
 | `status` | `ACTIVE` \| `INACTIVE` \| `ALL` | No; por defecto `ACTIVE` | Estado del producto empresarial | Uno de: `ACTIVE` (por defecto), `INACTIVE`, `ALL`; p. ej. `ACTIVE` | `&status=ACTIVE` | Interfaz |
-| `price_list_id` | UUID | No; recomendado para mostrar precios | Lista de precios cuyo precio se devuelve en `presentations[].price` | UUID de una lista de la empresa; p. ej. `5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `&price_list_id=5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | Lista de precios elegida en [Productos y precios](productos-y-precios.md) · guía [price_list_id](../parametros/price-list-id.md) |
+| `price_list_id` | UUID | No; recomendado para mostrar precios | Lista de precios cuyo precio va primero en `presentations[].prices` | UUID de una lista de la empresa; p. ej. `5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `&price_list_id=5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | Lista de precios elegida en [Productos y precios](productos-y-precios.md) · guía [price_list_id](../parametros/price-list-id.md) |
 | `page_size` | integer 1–20 | No; por defecto `20` | Productos por página | Entero de `1` a `20`; p. ej. `20` | `&page_size=20` | Interfaz |
 | `cursor` | string (≤ 2048) | No | Cursor opaco de la página siguiente; se envía sin modificar y con los mismos filtros, orden y `page_size` | Valor de `next_cursor`; p. ej. `eyJ2IjoxfQ` (ilustrativo) | `&cursor=eyJ2IjoxfQ` | `next_cursor` de la respuesta anterior de esta misma API |
 | `branch_id` | UUID, repetible (hasta 100) | No; solo en la URL de empresa; excluyente con `scope` | Limita las existencias a esas sucursales; admite sucursales inactivas | UUID de una sucursal de la empresa; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (repetir para varias) | `memberships[].branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) (devuelve las empresas y sucursales del usuario; sus errores están en esa sección) o `items[].id` de la [API 6 de Administración empresarial](administracion-empresarial.md#6-consultar-las-sucursales-de-una-empresa) (lista las sucursales de la empresa; errores en esa sección) · guía [branch_id](../parametros/branch-id.md) |
@@ -166,13 +166,17 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
           "is_sellable": true,
           "base_quantity_factor": "1.0000",
           "stock": {"whole_units": 800, "remainder_base_quantity": "0.0000"},
-          "price": {
-            "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-            "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
-            "unit_price": "800.00",
-            "currency_code": "COP",
-            "resolution": "PRICE_LIST_ITEM"
-          }
+          "prices": [
+            {
+              "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+              "price_list_code": "PUBLICO",
+              "price_list_name": "Precios al público",
+              "is_default": true,
+              "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+              "unit_price": "800.00",
+              "currency_code": "COP"
+            }
+          ]
         }
       ],
       "stock": {
@@ -213,7 +217,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].brand`, `categories[]`, `identifiers[]`, `base_unit` | objeto \| lista | Datos del catálogo global: marca, categorías (con la principal), códigos de barras u otros identificadores y unidad base |
 | `items[].has_image`, `image_url` | boolean, string \| null | Imagen principal; la URL se usa tal cual y es `null` si `has_image` es `false`. Spec 024 (pendiente de despliegue): pasan a cada presentación (`presentations[].has_image`, `asset_id`, `image_url`); ver [Product Inventory Query](../servicios/product-inventory-query.md#imágenes-por-presentación-spec-024-pendiente-de-despliegue) |
 | `items[].presentations[]` | lista | Presentaciones con `company_product_presentation_id` ([guía](../parametros/company-product-presentation-id.md)), `sku`, `is_sellable` y `base_quantity_factor` (unidades base por presentación) |
-| `items[].presentations[].price` | objeto | Solo con permiso de precios. `unit_price` tiene valor cuando `resolution` es `PRICE_LIST_ITEM`; con `NO_PRICE_IN_LIST`, `NO_APPLICABLE_PRICE_LIST` o `PRICE_LIST_NOT_APPLICABLE` viene `null` |
+| `items[].presentations[].prices` | arreglo | Solo con permiso de precios. Precio en cada lista que lo tiene (`price_list_id`, `price_list_code`, `price_list_name`, `is_default`, `price_list_item_id`, `unit_price`, `currency_code`): primero el que se usaría (el de `price_list_id`; si no, el de la predeterminada; si no hay o no tiene precio, el más alto) y después los demás de mayor a menor; `[]` si ninguna lista tiene precio |
 | `items[].stock` | objeto \| null | Solo con permiso de existencias; `null` si el producto no tiene control de inventario |
 | `items[].stock.total_base_quantity` | string | Existencia total en unidad base de las sucursales consultadas |
 | `items[].stock.branches[]` | lista | Por sucursal: `base_quantity`, `balance_state` (`REGISTERED` hay saldo registrado aunque sea cero; `NOT_REGISTERED` nunca tuvo movimientos) y, con permiso de políticas, `minimum_stock` y `minimum_state` (`NO_POLICY`, `BELOW_MINIMUM`, `AT_MINIMUM`, `ABOVE_MINIMUM`) |

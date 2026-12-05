@@ -33,7 +33,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 
 | Recurso | Operaciones | Grupos con lectura (plantilla) | Grupos con escritura |
 |---|---|---|---|
-| `company_products` | 3–10, resumen de empresas (25) | Todos los grupos | `superadmin`, `admin` (incluido `delete`) |
+| `company_products` | 3–10, resumen de empresas (25), adopción de todo el catálogo (86, 87; la 86 exige también `company_product_presentations:create`) | Todos los grupos | `superadmin`, `admin` (incluido `delete`) |
 | `company_product_purchase_taxes` (`update`) | Tasa de impuesto de compra (11, 12) | — | `superadmin` (`perm:all:all:all`), `admin` (`perm:commercial-relationship:all:update`) |
 | `company_customers` | 13–18 | Todos | `superadmin`, `admin`; `Ventas` lee y crea (`company_customers:create`); `Compras` solo lee |
 | `company_suppliers` | 19–24, 82 (`update`) | Todos | `superadmin`, `admin` (incluido `block`, que usa `delete`) |
@@ -608,7 +608,7 @@ curl -sS -X PUT 'https://sio-commercial-relationship-dev.onrender.com/api/v1/com
     "purchase_tax_percentage": "19"
   }'
 ```
-Respuesta `200` con el producto. Efecto: Purchase usa esta tasa por defecto en las líneas nuevas; las compras ya confirmadas no cambian.
+Respuesta `200` con el producto. Efecto: la tasa queda como dato del producto; Purchase ya **no** la usa para calcular (cada línea de compra trae su propia `tax_percentage` obligatoria), pero puede servir al frontend para prellenar la tasa de la línea. Si la tasa de una línea difiere de esta, Purchase audita `OVERRIDE_PURCHASE_LINE_TAX`. Las compras ya confirmadas no cambian.
 
 ```json
 {
@@ -2544,7 +2544,7 @@ Ejemplo de respuesta `200` (`PriceListItemResponse`; valores ilustrativos):
 | URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/applicable-prices/resolve` |
 | Permiso | `price_list_items:read` |
 
-Cuerpo (`ApplicablePriceRequest`): `at` (date-time; por defecto ahora) y `lines[]` (1–100) con `line_id` (≤ 64, eco opcional), `company_product_id`, `company_product_presentation_id` (obligatorios) y `price_list_id` (opcional).
+Cuerpo (`ApplicablePriceRequest`): `at` (date-time; por defecto ahora) y `lines[]` (1–100) con `line_id` (≤ 64, eco opcional), `company_product_id`, `company_product_presentation_id` (obligatorios) y `price_list_id` (opcional). Dos opciones que usa Product Inventory Query (Sales no las envía): `fallback_to_highest_price` (boolean, `false` por defecto) y `include_all_prices` (boolean, `false` por defecto; enmienda 2026-12-05).
 
 ```json
 {
@@ -2598,6 +2598,31 @@ Respuesta `200` (`ApplicablePriceResponse`):
 ```
 
 Orden de resolución (verificado): (1) lista: la indicada si es de la empresa, `ACTIVE` y vigente en `at` (si no, `resolution: PRICE_LIST_NOT_APPLICABLE`), o la **predeterminada** activa y vigente en la moneda del producto (si no la hay, `NO_APPLICABLE_PRICE_LIST`); (2) en la lista, **solo** el precio explícito de la presentación (`basis: PRESENTATION`); sin él, `NO_PRICE_IN_LIST`. No hay precios por producto ni conversiones. No juzga la aptitud: informa `company_product_status` y `presentation_status` para que el consumidor decida.
+
+Con `fallback_to_highest_price` y sin lista indicada: si la predeterminada no tiene precio para la presentación, o la empresa **no tiene lista predeterminada** (desde el 2026-12-05), se usa el precio más alto de las demás listas activas y vigentes en la moneda del producto (empate: código de la lista y luego su UUID). Con `include_all_prices`, cada línea encontrada trae además `prices`: el precio de la presentación en **todas** las listas activas y vigentes de la moneda del producto, **de mayor a menor** (mismo desempate), cada uno con `price_list_id`, `price_list_code`, `price_list_name`, `is_default`, `price_list_item_id`, `unit_price` y `currency_code`; `[]` si ninguna tiene precio y `null` si no se pidió.
+
+```json
+"prices": [
+  {
+    "price_list_id": "7a8b9c0d-1e2f-4a3b-8c4d-5e6f7a8b9c0d",
+    "price_list_code": "MAYORISTA",
+    "price_list_name": "Precios mayoristas",
+    "is_default": false,
+    "price_list_item_id": "8b9c0d1e-2f3a-4b4c-9d5e-6f7a8b9c0d1e",
+    "unit_price": "950.00",
+    "currency_code": "COP"
+  },
+  {
+    "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+    "price_list_code": "PUBLICO",
+    "price_list_name": "Precios al público",
+    "is_default": true,
+    "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+    "unit_price": "800.00",
+    "currency_code": "COP"
+  }
+]
+```
 
 ### 60. `POST /companies/{company_id}/pricing-policies/coverage`
 
@@ -3440,7 +3465,7 @@ Ejemplo de respuesta `201` (`SupplierEnsureResponse`; valores ilustrativos):
 | `search` | query | string 1–100 | No | Texto del usuario; en personas busca en número de identificación, nombres y apellidos; en organizaciones, en razón social, nombre comercial y número |
 | `page`, `page_size` | query | integer (`page` ≥ 1; `page_size` 1–100, por defecto 20) | No | Interfaz |
 
-Efecto: ninguno (lectura). Lista las personas (o, con `customer_kind=ORGANIZATION`, las organizaciones, sin la de la propia empresa) `ACTIVE` de Party Identity, de todo SIO, con `association`: `NOT_ASSOCIATED` (aún no es cliente de la empresa) o el estado del cliente (`ACTIVE`, `INACTIVE`), y su `company_customer_id`, `internal_code` y `display_name` si ya lo es. `name` es el nombre completo de la persona o la razón social; `trade_name` solo aplica a organizaciones. Cualquiera sirve para una venta ([Sales 2](sales.md#2-post-companiescompany_idsales)): se registra o se reactiva al crear el borrador. Sin membresía → `404`; sin permiso de lectura de personas u organizaciones en Party Identity → `403 PARTY_IDENTITY_ACCESS_DENIED`.
+Efecto: ninguno (lectura). Lista las personas (o, con `customer_kind=ORGANIZATION`, las organizaciones, sin la de la propia empresa) `ACTIVE` de Party Identity, de todo SIO, con `association`: `NOT_ASSOCIATED` (aún no es cliente de la empresa) o el estado del cliente (`ACTIVE`, `INACTIVE`), y su `company_customer_id`, `internal_code` y `display_name` si ya lo es. `name` es el nombre completo de la persona o la razón social; `trade_name` solo aplica a organizaciones. Cada candidato trae además todos sus datos de Party Identity: en personas, `first_name`, `middle_name`, `last_name`, `second_last_name`, `birth_date`, `verification_status` y `country_id` (país del documento); en organizaciones, `country_id`, `organization_type`, `registration_status` y `website` (los de la otra clase van en `null`). `contact` es el perfil de contacto vigente (`email`, `phone`, `address_line`, `country_id`, `administrative_division_id`, `city_id`, `postal_code` y `valid_from`) o `null` si no tiene; se lee para toda la página en una sola consulta a Party Identity ([Party Identity 58 y 59](party-identity.md#58-get-person-contact-profiles)). Los lugares van como ids de Geography. Cualquiera sirve para una venta ([Sales 2](sales.md#2-post-companiescompany_idsales)): se registra o se reactiva al crear el borrador. Sin membresía → `404`; sin permiso de lectura de personas u organizaciones, o de sus perfiles de contacto, en Party Identity → `403 PARTY_IDENTITY_ACCESS_DENIED`.
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -3465,7 +3490,27 @@ Ejemplo de respuesta `200` (`PaginatedResponse[CustomerCandidateResponse]`; valo
       "association": "NOT_ASSOCIATED",
       "company_customer_id": null,
       "internal_code": null,
-      "display_name": null
+      "display_name": null,
+      "first_name": "Carlos",
+      "middle_name": "Alberto",
+      "last_name": "Mendoza",
+      "second_last_name": "Ramírez",
+      "birth_date": "1988-03-14",
+      "verification_status": "UNVERIFIED",
+      "country_id": "c0a80101-0000-4000-8000-000000000001",
+      "organization_type": null,
+      "registration_status": null,
+      "website": null,
+      "contact": {
+        "email": "carlos.mendoza@example.com",
+        "phone": "+57 300 555 0148",
+        "address_line": "Calle 10 # 5-20",
+        "country_id": "c0a80101-0000-4000-8000-000000000001",
+        "administrative_division_id": "c0a80101-0000-4000-8000-000000000002",
+        "city_id": "c0a80101-0000-4000-8000-000000000003",
+        "postal_code": null,
+        "valid_from": "2026-11-20T15:04:05Z"
+      }
     }
   ],
   "page": 1,
@@ -3787,16 +3832,17 @@ Respuesta `204` sin cuerpo.
 |---|---|---|---|---|
 | `company_id` | ruta | UUID | Sí | La empresa de la sesión (`/me/operational-context`) |
 
-Cuerpo (`PricingEnsureAllRequest`; rechaza campos adicionales): `price_list`, igual que en la 81 (`code`, `name`, `description`, `currency_code`, `valid_from`, `valid_to`, `is_default`), y `policy` con solo `name` y `markup_percentage` (de 0 a 1000, con hasta 4 decimales). **No lleva presentaciones**: enviar `company_product_presentation_ids` responde `422`.
+Cuerpo (`PricingEnsureAllRequest`; rechaza campos adicionales): `price_list`, igual que en la 81 (`code`, `name`, `description`, `currency_code`, `valid_from`, `valid_to`, `is_default`), y `policy` con solo `name` y `markup_percentage` (de 0 a 1000, con hasta 4 decimales). **No lleva presentaciones**: enviar `company_product_presentation_ids` responde `422`. Opcional: `apply_last_purchase_cost` (boolean, `false` por defecto; enmienda 2026-12-05).
 
 Efecto, en una sola solicitud y una sola transacción (todo o nada):
 
 - Busca la lista por `code` y la política por `name` como la 81: si no existen las crea; si existen no las cambia y lo avisa en `warnings` (`PRICE_LIST_FIELDS_IGNORED`, `MARKUP_PERCENTAGE_IGNORED`). Una lista inactiva responde `422 PRICE_LIST_INACTIVE`.
 - Toma **todas** las presentaciones `ACTIVE` y vendibles (`is_sellable = true`) de la empresa y asigna a la política las que le falten.
 - Las que ya están en **otra** política activa de la misma lista no se tocan ni hacen fallar la solicitud: se dejan fuera y salen en `in_other_policy`. Así se puede crear primero una política especial y después esta, que cubre el resto.
-- No cambia precios: el precio de cada presentación se calcula al recibir su siguiente compra (costo × (1 + porcentaje / 100)).
+- Sin `apply_last_purchase_cost` no cambia precios: el precio de cada presentación se calcula al recibir su siguiente compra (costo × (1 + porcentaje / 100)).
+- Con `apply_last_purchase_cost: true`, cada presentación de la política que ya tuvo una compra recibida en SIO recibe su precio en la lista con **su propia** última compra recibida (la de mayor secuencia de esa presentación, no la última compra de la empresa). El cálculo es el de una recepción que llegara hoy: costo real = total de la línea ÷ cantidad; si bajó frente a la compra anterior de la misma presentación, se usa el promedio de los dos; precio = costo × (1 + porcentaje / 100), y **reemplaza** el precio vigente de la lista (también uno manual) y cancela los futuros. Lo hace el worker de precios automáticos en segundos, con una aplicación de origen `POLICY_ASSIGNMENT` por presentación. Las presentaciones sin compra recibida (por ejemplo, cargadas con la foto inicial) no reciben precio. Si ya hay una aplicación de este origen pendiente para la lista y la presentación, no se programa otra.
 
-Responde `201` si creó o asignó algo y `200` si todo ya estaba, con `Location` de la política. La respuesta es corta: no lista las presentaciones asignadas, solo los totales.
+Responde `201` si creó, asignó o programó algo y `200` si todo ya estaba, con `Location` de la política. La respuesta es corta: no lista las presentaciones asignadas, solo los totales. `last_purchase_cost` es `null` sin la bandera; con ella trae `scheduled` (precios programados ahora), `already_scheduled` (ya tenían uno pendiente) y `without_purchase` (sin compra recibida).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -3831,11 +3877,121 @@ Ejemplo de respuesta `201` (`PricingEnsureAllResponse`; valores ilustrativos y r
   "in_other_policy": [
     { "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83", "pricing_policy_id": "d3e4f5a6-b7c8-4d9e-8f0a-1b2c3d4e5f60", "name": "Especial 50%" }
   ],
-  "warnings": []
+  "warnings": [],
+  "last_purchase_cost": null
 }
 ```
 
-Auditoría: la de la 81 (`CREATE_PRICE_LIST`, `CREATE_PRICING_POLICY`, `ASSIGN_PRICING_POLICY_PRESENTATION`), con las asignaciones partidas en eventos de hasta 100 presentaciones para que ninguno pase el tamaño máximo de un evento.
+Auditoría: la de la 81 (`CREATE_PRICE_LIST`, `CREATE_PRICING_POLICY`, `ASSIGN_PRICING_POLICY_PRESENTATION`), con las asignaciones partidas en eventos de hasta 100 presentaciones para que ninguno pase el tamaño máximo de un evento. Con `apply_last_purchase_cost`, en la misma transacción queda `SCHEDULE_AUTOMATIC_PRICE` sobre la política, en eventos de hasta 100 aplicaciones, con `scheduled_application_ids`, `origin: POLICY_ASSIGNMENT` y `requested_by`; así queda registrado aunque el worker aún no las procese. Después, cada precio deja el evento del worker (`APPLY_AUTOMATIC_PRICE` o `SKIP_AUTOMATIC_PRICE`) con la compra y la línea de donde salió el costo, los costos, el precio anterior y el nuevo, `origin: POLICY_ASSIGNMENT` y `requested_by` (el usuario que activó la bandera).
+
+### 86. `POST /companies/{company_id}/bulk-adoption-jobs`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Adoptar todo el catálogo global en la empresa, en segundo plano |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/bulk-adoption-jobs` |
+| Permiso | `perm:commercial-relationship:company_products:create` **y** `perm:commercial-relationship:company_product_presentations:create` |
+| Alcance | Empresa, con membresía y la empresa `ACTIVE` |
+| Cabeceras | `Authorization` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la sesión (`/me/operational-context`) |
+
+**Sin cuerpo ni parámetros de consulta**: solo el token.
+
+Efecto:
+
+- Registra un proceso `PENDING` y responde enseguida `202` con el proceso y `Location: /api/v1/companies/{company_id}/bulk-adoption-jobs/{job_id}`.
+- El servicio lo avanza por su cuenta: lee del catálogo global los productos `ACTIVE`, de a 100, con sus presentaciones `ACTIVE`, y los adopta en la empresa. Cada adopción es la misma de la adopción por presentaciones: código interno automático (código de barras principal de la presentación base o el consecutivo `P-000001`), nombre canónico, moneda `COP`, banderas por defecto, primer uso en Product Catalog y auditoría con el usuario que pidió el proceso.
+- Lo que la empresa ya tenía sale como `already_adopted`: repetirlo no duplica nada.
+- Si Product Catalog no responde, la página se reintenta; tras 5 fallos seguidos el proceso queda `FAILED`. Se puede pedir otro y sigue donde quedó.
+- Si el servicio se reinicia a mitad del proceso, lo retoma desde la última página guardada.
+- Solo puede haber un proceso `PENDING` o `RUNNING` por empresa.
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/bulk-adoption-jobs' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Ejemplo de respuesta `202` (`BulkAdoptionJobResponse`, el mismo resumen de la [87](#87-get-companiescompany_idbulk-adoption-jobsjob_id); valores ilustrativos):
+
+```json
+{
+  "id": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  "status": "PENDING",
+  "progress": "0 productos leídos",
+  "products_read": 0,
+  "totals": {
+    "products": { "adopted": 0, "already_adopted": 0, "rejected": 0 },
+    "presentations": { "adopted": 0, "already_adopted": 0, "rejected": 0 }
+  }
+}
+```
+
+Errores propios: `409 COMMERCIAL_RELATIONSHIP.BULK_ADOPTION_JOB_ACTIVE` si la empresa ya tiene un proceso en espera o en curso; el error trae `active_job_id` para consultarlo en la [87](#87-get-companiescompany_idbulk-adoption-jobsjob_id).
+
+Auditoría: la de cada adopción individual (`ADOPT_COMPANY_PRODUCT` y `CREATE_COMPANY_PRODUCT_PRESENTATION`), con el usuario que pidió el proceso como autor.
+
+### 87. `GET /companies/{company_id}/bulk-adoption-jobs/{job_id}`
+
+| | |
+|---|---|
+| Clasificación | `READ` · Ver el avance de la adopción de todo el catálogo |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/bulk-adoption-jobs/{job_id}` |
+| Permiso | `perm:commercial-relationship:company_products:read` |
+| Alcance | Empresa, con membresía |
+| Cabeceras | `Authorization` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la sesión (`/me/operational-context`) |
+| `job_id` | ruta | UUID | Sí | `id` de la respuesta de la [86](#86-post-companiescompany_idbulk-adoption-jobs) (o `active_job_id` de su `409`) |
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/bulk-adoption-jobs/7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+La respuesta es un resumen: cuántos productos van de cuántos, los totales y, **solo si algo falló**, cuántos fallaron por motivo y los primeros 100 con su nombre y su motivo. Los campos vacíos no se envían.
+
+Ejemplo de respuesta `200` en curso, con fallos (valores ilustrativos):
+
+```json
+{
+  "id": "7c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+  "status": "RUNNING",
+  "progress": "2700 de 15868 productos (17 %)",
+  "products_read": 2700,
+  "products_total": 15868,
+  "totals": {
+    "products": { "adopted": 343, "already_adopted": 0, "rejected": 2357 },
+    "presentations": { "adopted": 621, "already_adopted": 0, "rejected": 3306 }
+  },
+  "rejected_by_reason": { "NOT_ELIGIBLE": 2357 },
+  "rejected": [
+    { "product": "ACETAMINOFEN 500 MG TABLETA", "global_product_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", "reason": "NOT_ELIGIBLE" }
+  ],
+  "rejected_not_shown": 2356
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `status` | `PENDING` en espera (o esperando un reintento), `RUNNING` adoptando, `COMPLETED` terminó, `FAILED` se detuvo tras varios fallos seguidos |
+| `progress` | Avance legible: productos leídos de los productos `ACTIVE` del catálogo |
+| `products_read`, `products_total` | Los mismos números del avance (`products_total` sale desde la primera página) |
+| `totals` | Productos y presentaciones `adopted`, `already_adopted` y `rejected` (las presentaciones de un producto rechazado cuentan como rechazadas) |
+| `rejected_by_reason` | Solo si algo falló: cuántos por motivo, sin las presentaciones que fallaron solo porque su producto falló. `NOT_ELIGIBLE` = el producto global está incompleto (por ejemplo, sin categoría) |
+| `rejected` | Solo si algo falló: los primeros 100, con `product` (nombre), `global_product_id`, `global_product_presentation_id` si falló una presentación y no su producto, y `reason` |
+| `rejected_not_shown` | Cuántos fallos más hay fuera de `rejected` |
+| `error` | Solo si hay un problema: por qué quedó `FAILED`, o el último fallo de Product Catalog mientras reintenta |
+
+Errores propios: `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` si el proceso no existe o es de otra empresa.
 
 ## Errores frecuentes
 
@@ -3852,6 +4008,7 @@ Auditoría: la de la 81 (`CREATE_PRICE_LIST`, `CREATE_PRICING_POLICY`, `ASSIGN_P
 | `422 …MARKUP_PERCENTAGE_OUT_OF_RANGE` / `TAX_PERCENTAGE_OUT_OF_RANGE` | Porcentaje fuera de 0–1000 / 0–100 | Corregir |
 | `409 …VERSION_CONFLICT` / `INVALID_STATUS_TRANSITION` | Concurrencia o estado | Recargar |
 | `409 …ENSURE_UNDO_NOT_ALLOWED` | Al deshacer una compra fallida, el proveedor recién asociado ya tiene productos o condiciones de pago | Revisarlo a mano; no se borró |
+| `409 …BULK_ADOPTION_JOB_ACTIVE` | La empresa ya tiene una adopción de todo el catálogo en espera o en curso | Consultar `active_job_id` en la 87 |
 | `503` con `dependency` | Operational Context, Product Catalog, Party Identity o Payment Reference caídos | Reintentar |
 
 ## Dependencias
@@ -3870,8 +4027,8 @@ Auditoría: la de la 81 (`CREATE_PRICE_LIST`, `CREATE_PRICING_POLICY`, `ASSIGN_P
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–85 se agregaron después; la 83 y la 84 llegan con el próximo despliegue y la 85 está solo en el entorno local) |
-| Operaciones documentadas | 85 (las 76 anteriores más las fichas 77–85: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización, los dos `ensure:undo` y la política para todas las presentaciones) |
+| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–87 se agregaron después; la 83 y la 84 llegan con el próximo despliegue y la 85 a la 87 están solo en el entorno local) |
+| Operaciones documentadas | 87 (las 76 anteriores más las fichas 77–87: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización, los dos `ensure:undo`, la política para todas las presentaciones y la adopción de todo el catálogo con su avance) |
 | Permisos contrastados con el código | Sí (`api/company_products.py`, `company_product_taxes.py`, `company_customers.py`, `company_suppliers.py`, `company_summaries.py`, `company_product_presentations.py`, `supplier_products.py`, `supplier_payment_conditions.py`, `price_lists.py`, `price_list_items.py`, `applicable_prices.py`, `pricing_policies.py`, `automatic_prices.py`, `company_scope.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado; `api/errors.py`; docstrings de `application/*_service.py`; `domain/pricing_policy.py`, `domain/purchase_tax.py`) |
 | Verificado | Las listas aplican `status=ACTIVE` por defecto; una segunda lista predeterminada en la misma moneda reemplaza a la anterior; `origin: MANUAL` en precios manuales; hasta 1000 presentaciones por cambio de política (100 al crearla) |

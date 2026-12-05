@@ -12,7 +12,7 @@ Purchase registra las **compras a proveedores** de una empresa: se crean en borr
 
 - Ciclo de vida: `DRAFT` → `CONFIRMED` (pendiente de recepción) → recibida (`receipt_status: RECEIVED`) → `CANCELLED` opcional en cualquiera de esos puntos.
 - Validar referencias (proveedor, productos comprables, presentaciones, método de pago, condición de pago de contado) y congelar *snapshots* al confirmar.
-- Calcular el impuesto de cada línea a partir de la **tasa de impuesto de compra del producto** (Commercial Relationship) o de una tasa ajustada con permiso especial.
+- Calcular el impuesto de cada línea a partir de la **tasa de impuesto de compra que trae cada línea** (`tax_percentage`, obligatoria; la de la factura del proveedor).
 - Coordinar con Inventory la entrada de mercancía y su reverso mediante operaciones idempotentes y reconciliables; tras cada recepción, informar los costos reales a Commercial Relationship para la actualización automática de precios.
 - Compras del MVP: **solo de contado**, con recepción **completa** (sin recepciones parciales).
 
@@ -38,7 +38,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>` 
 | `perm:purchase:purchases:update` | Editar cabecera, **confirmar**, **recibir** | `superadmin`, `admin`, `Compras` |
 | `perm:purchase:purchases:delete` | **Anular** | `superadmin`, `admin`, `Compras` |
 | `perm:purchase:purchase_details:create` / `read` / `update` / `delete` | Líneas | `superadmin`, `admin`, `Compras` |
-| `perm:purchase:purchase_line_taxes:override` | Enviar `tax_percentage` en una línea (tasa distinta de la del producto) | `superadmin`, `admin` (vía `perm:purchase:all:all`; los comodines CRUD **no** lo cubren). Los grupos de área (`Compras`, `Ventas`, `Inventario`) **no** lo tiene |
+| `perm:purchase:purchase_line_taxes:override` | **Purchase ya no lo exige**: `tax_percentage` es obligatoria en cada línea y la envía cualquier usuario con los permisos de crear o editar líneas (incluido `Compras`). El rol sigue existiendo en Keycloak | — |
 | `perm:purchase:purchase_operations:read` | Operaciones de confirmación, recepción y anulación | `superadmin`, `admin`, `Compras` |
 | `perm:purchase:purchase_lifecycle_events:create` / `read` | Hitos logísticos | `superadmin`, `admin`, `Compras` |
 | `perm:purchase:purchase_sequences:create` / `read` / `update` | Secuencias | `superadmin`, `admin`, `Compras` |
@@ -59,7 +59,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>` 
 | `version` | Concurrencia optimista **opcional** en toda escritura (cuerpos de `PUT`, alta de línea, confirmación, recepción, anulación, secuencias y el `?version=` del `DELETE` de línea): si se envía y no coincide → `409 PURCHASE.VERSION_CONFLICT`; si no se envía, se aplica sobre lo vigente. La confirmación y la (in)activación de secuencias aceptan `{}` o ningún cuerpo |
 | `PUT` parcial | El cuerpo de `PUT` (cabecera, línea, secuencia) lleva solo los campos que cambian; un campo ausente no cambia; `null` borra un campo opcional y en uno obligatorio responde `422`. Cuerpo vacío `{}` o solo con `version` → `422`; campo desconocido → `422`. Las validaciones se hacen sobre el registro combinado; si nada cambia, no se escribe ni sube la versión |
 | Costos | El comprador envía `unit_cost` por presentación (cadena decimal, > 0). El servicio calcula `base_quantity` (`quantity × base_quantity_factor_snapshot`) e `inventory_unit_cost` (costo por unidad base), que es el que recibe Inventory |
-| Impuesto | `tax_amount` lo calcula el servidor con la tasa de la línea: por defecto la `purchase_tax_percentage` del producto empresarial (`tax_percentage_source: PRODUCT_DEFAULT`); con `perm:purchase:purchase_line_taxes:override` se puede enviar `tax_percentage` (0 a 100, hasta 4 decimales; `LINE_OVERRIDE`). Enviar `tax_amount` produce `422 UNKNOWN_FIELD` |
+| Impuesto | `tax_amount` lo calcula el servidor con la tasa de la línea: `ROUND_HALF_UP((subtotal − descuento) × tasa / 100, 2)`. `tax_percentage` es **obligatoria** en cada línea al crear la compra con líneas y al agregar una línea (0 a 100, hasta 4 decimales; `0` es válido): sin el campo → `422 REQUIRED`; con `null` → `422 PURCHASE_TAX_REQUIRED`. Toda línea nueva queda con `tax_percentage_source: LINE_OVERRIDE`; `PRODUCT_DEFAULT` solo aparece en líneas guardadas antes de este cambio. La `purchase_tax_percentage` del producto empresarial (Commercial Relationship) ya no se usa para calcular; puede servir para prellenar la tasa en el formulario. Si la tasa de la línea difiere de la del producto, se audita `OVERRIDE_PURCHASE_LINE_TAX`. Enviar `tax_amount` produce `422 UNKNOWN_FIELD` |
 | Descuentos | `discount_amount` por línea (≥ 0, 2 decimales) |
 | Totales | `subtotal` (Σ cantidad × costo − descuento), `tax_total`, `discount_total`, `total`. Cadenas decimales |
 | Operaciones | `CONFIRM` (local, siempre `SUCCEEDED`), `RECEIVE` y `CANCEL` (distribuidas con Inventory; `PENDING` → `SUCCEEDED`/`FAILED`). Con una `PENDING`, `pending_operation_id` está informado y toda escritura responde `409 OPERATION_IN_PROGRESS` |
@@ -147,7 +147,7 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
 | `supplier_lead_time_snapshot_hours` | string \| null | Plazo de entrega del proveedor congelado |
 | `product_code_snapshot`, `product_name_snapshot`, `presentation_code_snapshot`, `presentation_name_snapshot`, `unit_code_snapshot`, `base_quantity_factor_snapshot` | — | Datos congelados |
 | `quantity`, `unit_cost`, `discount_amount`, `tax_amount`, `subtotal`, `total` | string | Importes de la línea |
-| `tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen |
+| `tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen: `LINE_OVERRIDE` en toda línea nueva; `PRODUCT_DEFAULT` o `null` solo en líneas guardadas antes de que la tasa fuera obligatoria |
 | `warnings` | array<string> | Avisos no bloqueantes de la línea (por ejemplo presentación sin política de ganancia) |
 | `base_quantity`, `inventory_unit_cost` | string | Cantidad y costo por unidad base enviados a Inventory |
 | `created_at`, `updated_at`, `created_by`, `updated_by` | — | Trazabilidad |
@@ -180,7 +180,7 @@ curl -sS 'https://sio-purchase-dev.onrender.com/health/ready'
 |---|---|
 | Clasificación | `WRITE` · crea una compra en `DRAFT` |
 | URL | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases` |
-| Permiso | `perm:purchase:purchases:create` (+ `perm:purchase:purchase_line_taxes:override` si alguna línea trae `tax_percentage`) |
+| Permiso | `perm:purchase:purchases:create` |
 | Alcance | Empresa + acceso a `branch_id` |
 | Cabeceras | `Authorization`, `Content-Type: application/json` |
 
@@ -204,7 +204,7 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
 | `lines[].quantity` | number \| string | Sí | > 0, hasta 4 decimales | — |
 | `lines[].unit_cost` | number \| string | Sí | > 0 por presentación; el costo por unidad base resultante debe ser > 0 (`BASE_UNIT_COST_NOT_POSITIVE`) | — |
 | `lines[].discount_amount` | number \| string | No (0) | ≥ 0 | — |
-| `lines[].tax_percentage` | string \| number \| null | No | 0 a 100, hasta 4 decimales (`TAX_PERCENTAGE_OUT_OF_RANGE`); **exige** `perm:purchase:purchase_line_taxes:override` | — |
+| `lines[].tax_percentage` | string \| number | Sí | 0 a 100, hasta 4 decimales (`TAX_PERCENTAGE_OUT_OF_RANGE`); `0` es válido; sin el campo → `422 REQUIRED`; `null` → `422 PURCHASE_TAX_REQUIRED` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 
 `tax_amount` **no** se acepta (`422 UNKNOWN_FIELD`): lo calcula el servidor.
 
@@ -220,7 +220,8 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
       "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "quantity": "10",
-      "unit_cost": "50000.00"
+      "unit_cost": "50000.00",
+      "tax_percentage": "19"
     }
   ]
 }
@@ -243,7 +244,8 @@ curl -sS -X POST 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e840
         "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
         "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
         "quantity": "10",
-        "unit_cost": "50000.00"
+        "unit_cost": "50000.00",
+        "tax_percentage": "19"
       }
     ]
   }'
@@ -313,7 +315,7 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -328,7 +330,7 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
 }
 ```
 
-Reglas de negocio: referencia inexistente, de otra empresa o incoherente (presentación de otro producto, producto de otro proveedor) → `422 PURCHASE.VALIDATION_ERROR`; existente pero no utilizable (proveedor inactivo o bloqueado, producto no comprable o sin control de inventario, presentación inactiva, método inactivo, condición no vigente, otra moneda) → `409 PURCHASE.REFERENCES_NOT_ELIGIBLE`. Una presentación repetida en dos líneas → `409 DUPLICATE_PRESENTATION_IN_PURCHASE`. Si el producto no tiene tasa de impuesto configurada y no se ajusta en la línea, el borrador se guarda igualmente y el problema se informa al confirmar. `inventory_unit_cost` = (subtotal de la línea − descuento) ÷ `base_quantity`, redondeado a 4 decimales (`ROUND_HALF_UP`), **sin impuestos** (verificado en el código): es el costo que Inventory usa en las capas FIFO.
+Reglas de negocio: referencia inexistente, de otra empresa o incoherente (presentación de otro producto, producto de otro proveedor) → `422 PURCHASE.VALIDATION_ERROR`; existente pero no utilizable (proveedor inactivo o bloqueado, producto no comprable o sin control de inventario, presentación inactiva, método inactivo, condición no vigente, otra moneda) → `409 PURCHASE.REFERENCES_NOT_ELIGIBLE`. Una presentación repetida en dos líneas → `409 DUPLICATE_PRESENTATION_IN_PURCHASE`. La tasa de impuesto de cada línea es la que envía el cliente (`tax_percentage`); la del producto empresarial no se usa para calcular. `inventory_unit_cost` = (subtotal de la línea − descuento) ÷ `base_quantity`, redondeado a 4 decimales (`ROUND_HALF_UP`), **sin impuestos** (verificado en el código): es el costo que Inventory usa en las capas FIFO.
 
 Todo o nada (regla D29): si el borrador asocia, reactiva o desbloquea el proveedor en Commercial Relationship y después falla (por ejemplo, la condición de pago es de otro proveedor), Purchase deshace ese cambio antes de responder. El error lleva `rollback` (`complete`, `undone`, `kept`) y su `detail` termina en «Se deshizo lo que esta solicitud alcanzó a crear o cambiar: no quedó ningún registro guardado.»; si no se pudo deshacer, dice «No se pudo deshacer todo; quedó guardado: …» con el proveedor. Una caída pasajera de Commercial Relationship se reintenta tres veces. Si el proveedor ya estaba activo, el error sale sin `rollback`.
 
@@ -349,7 +351,7 @@ Respuesta `422` (extracto: organización nueva con la condición de pago de otro
 }
 ```
 
-Errores: `403 FORBIDDEN` (también sin el permiso de `override` cuando se envía `tax_percentage`) / `BRANCH_ACCESS_DENIED` / `OPERATIONAL_ACCESS_DENIED`; `404`; `409`; `422` con `errors[].code` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`, `LINES_LIMIT_EXCEEDED`, `QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`, `TAX_PERCENTAGE_OUT_OF_RANGE`, `BASE_UNIT_COST_NOT_POSITIVE`, `PRESENTATION_REQUIRED`…); `503` (`dependency`: `database`, `operational-context`, `commercial-relationship`, `product-catalog`, `party-identity`, `payment-reference`, `inventory`, `keycloak`).
+Errores: `403 FORBIDDEN` / `BRANCH_ACCESS_DENIED` / `OPERATIONAL_ACCESS_DENIED`; `404`; `409`; `422` con `errors[].code` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`, `LINES_LIMIT_EXCEEDED`, `QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`, `TAX_PERCENTAGE_OUT_OF_RANGE`, `PURCHASE_TAX_REQUIRED`, `BASE_UNIT_COST_NOT_POSITIVE`, `PRESENTATION_REQUIRED`…); `503` (`dependency`: `database`, `operational-context`, `commercial-relationship`, `product-catalog`, `party-identity`, `payment-reference`, `inventory`, `keycloak`).
 
 ### 4. `GET /companies/{company_id}/purchases`
 
@@ -486,7 +488,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -604,7 +606,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -621,7 +623,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 
 ### 7. `POST /companies/{company_id}/purchases/{purchase_id}/details`
 
-`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details`; permiso `perm:purchase:purchase_details:create` (+ `override` si trae `tax_percentage`). Cuerpo (`LineCreateIn`): los campos de `lines[]` de la operación 3 y `version` de la compra (opcional).
+`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details`; permiso `perm:purchase:purchase_details:create`. Cuerpo (`LineCreateIn`): los campos de `lines[]` de la operación 3 (con `tax_percentage` **obligatoria**: sin el campo → `422 REQUIRED` en `tax_percentage`; `null` → `422 PURCHASE_TAX_REQUIRED`) y `version` de la compra (opcional).
 
 ```json
 {
@@ -631,6 +633,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "quantity": "5",
   "unit_cost": "48000.00",
   "discount_amount": "0",
+  "tax_percentage": "19",
   "version": 2
 }
 ```
@@ -648,6 +651,7 @@ curl -sS -X POST 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e840
     "quantity": "5",
     "unit_cost": "48000.00",
     "discount_amount": "0",
+    "tax_percentage": "19",
     "version": 2
   }'
 ```
@@ -718,7 +722,7 @@ Ejemplo de respuesta `201` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -768,7 +772,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
     "discount_amount": "0",
     "tax_amount": "0",
     "tax_percentage": "19",
-    "tax_percentage_source": "PRODUCT_DEFAULT",
+    "tax_percentage_source": "LINE_OVERRIDE",
     "warnings": [],
     "subtotal": "1600.00",
     "total": "1600.00",
@@ -784,7 +788,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update` (+ `override`). Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount` (no admiten `null`), `supplier_product_id`, `tax_percentage` y `version` (opcional). Cambia solo los campos enviados y recalcula el impuesto con la tasa vigente.
+`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id` y `version` (opcional). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -868,7 +872,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -959,7 +963,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -1063,7 +1067,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -1080,7 +1084,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 
 Secuencia verificada en el código: acceso a la sucursal e idempotencia; validación completa de referencias (solo contado, método de pago, presentaciones, costos) fuera de transacción; después, en una transacción: revalida estado, versión, líneas y operación en curso, refresca y congela *snapshots* y `due_date`, asigna el número del período y pasa a `CONFIRMED`; la operación `CONFIRM` queda `SUCCEEDED`. La confirmación es **local y atómica**: un error de numeración responde `409` sin efectos.
 
-Errores propios: `422 PURCHASE_WITHOUT_LINES`; `409 PURCHASE_TAX_NOT_CONFIGURED` («Una o más líneas no tienen tasa de impuesto de compra: configure la tasa del producto (0 es válido) o ajuste la de la línea antes de confirmar.»; `errors[]` indica las líneas); `409 PURCHASE_TAX_CHANGED` (la tasa predeterminada del producto cambió desde que se guardó la línea: vuelva a guardar la línea); `409 PRICING_POLICY_NOT_CONFIGURED` (presentaciones sin política de ganancia aplicable en una lista activa y vigente de la moneda de la compra: configúrela en Commercial Relationship); `409 SEQUENCE_NOT_CONFIGURED` (solo si no hay secuencia y no se puede crear la de la sucursal: su serie `OC-<código>` está desactivada o Operational Context no informa el código) / `SEQUENCE_EXHAUSTED`; `409 DUPLICATE_PRESENTATION_IN_PURCHASE`; `409 INVALID_STATUS`, `VERSION_CONFLICT`, `OPERATION_IN_PROGRESS`, `IDEMPOTENCY_KEY_CONFLICT`, `REFERENCES_NOT_ELIGIBLE`; `422 IDEMPOTENCY_KEY_REQUIRED`. En todos los casos el borrador se conserva.
+Errores propios: `422 PURCHASE_WITHOUT_LINES`; `409 PURCHASE_TAX_NOT_CONFIGURED` («Una o más líneas no tienen tasa de impuesto de compra: configure la tasa del producto (0 es válido) o ajuste la de la línea antes de confirmar.»; `errors[]` indica las líneas): solo ocurre con borradores anteriores a la tasa obligatoria cuyas líneas quedaron sin tasa; se corrige guardando la línea con `tax_percentage` (operación 9); `409 PURCHASE_TAX_CHANGED` (la tasa predeterminada del producto cambió desde que se guardó la línea: vuelva a guardar la línea): solo en líneas antiguas con origen `PRODUCT_DEFAULT`, nunca en líneas nuevas; `409 PRICING_POLICY_NOT_CONFIGURED` (presentaciones sin política de ganancia aplicable en una lista activa y vigente de la moneda de la compra: configúrela en Commercial Relationship); `409 SEQUENCE_NOT_CONFIGURED` (solo si no hay secuencia y no se puede crear la de la sucursal: su serie `OC-<código>` está desactivada o Operational Context no informa el código) / `SEQUENCE_EXHAUSTED`; `409 DUPLICATE_PRESENTATION_IN_PURCHASE`; `409 INVALID_STATUS`, `VERSION_CONFLICT`, `OPERATION_IN_PROGRESS`, `IDEMPOTENCY_KEY_CONFLICT`, `REFERENCES_NOT_ELIGIBLE`; `422 IDEMPOTENCY_KEY_REQUIRED`. En todos los casos el borrador se conserva.
 
 ### 12. `POST /companies/{company_id}/purchases/{purchase_id}/receipt`
 
@@ -1172,7 +1176,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -1281,7 +1285,7 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
       "discount_amount": "0",
       "tax_amount": "0",
       "tax_percentage": "19",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "1600.00",
       "total": "1600.00",
@@ -1933,10 +1937,10 @@ Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Co
 
 | Respuesta | Causa | Qué hacer |
 |---|---|---|
-| `403 PURCHASE.FORBIDDEN` al enviar `tax_percentage` | Falta `perm:purchase:purchase_line_taxes:override` | Ocultar el ajuste de tasa a quien no lo tenga (los grupos de área no lo tienen) |
+| `422 PURCHASE.VALIDATION_ERROR` con `PURCHASE_TAX_REQUIRED` o `REQUIRED` en `tax_percentage` | La línea no trae tasa de impuesto (o la trae en `null`) | Enviar `tax_percentage` en cada línea (0 a 100; `0` es válido), por ejemplo prellenada con la `purchase_tax_percentage` del producto |
 | `403 PURCHASE.BRANCH_ACCESS_DENIED` | Sucursal o empresa inactivas | Ofrecer solo sucursales con `allowed: true` |
-| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Producto sin tasa de impuesto de compra | Configurar `purchase_tax_percentage` en el producto empresarial (Commercial Relationship) o ajustar la línea |
-| `409 PURCHASE.PURCHASE_TAX_CHANGED` | La tasa del producto cambió tras guardar la línea | Volver a guardar la línea |
+| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Solo borradores anteriores a la tasa obligatoria: alguna línea quedó sin tasa | Volver a guardar la línea con `tax_percentage` (operación 9) |
+| `409 PURCHASE.PURCHASE_TAX_CHANGED` | Solo líneas antiguas con origen `PRODUCT_DEFAULT`: la tasa del producto cambió tras guardarlas | Volver a guardar la línea con `tax_percentage` |
 | `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED` | Presentación sin política de ganancia aplicable | Configurar la política en Commercial Relationship |
 | `409 PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | Misma presentación en dos líneas | Unificar la línea |
 | `409 PURCHASE.INVALID_STATUS` | Escritura fuera de `DRAFT`, recepción sin confirmar o ya recibida, anular una anulada | Bloquear la acción según `status` y `receipt_status` |

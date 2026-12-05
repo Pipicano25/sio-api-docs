@@ -92,6 +92,7 @@ El alcance se calcula en **cada solicitud** a partir de las membresías `ACTIVE`
 | 36 | `POST` | `/account/initial-password` | Cambiar la contraseña temporal en el primer ingreso | Ninguno (sin token) | `HIGH_RISK` | [Ver](#36-post-accountinitial-password) |
 | 37 | `POST` | `/companies/{company_id}/employees:onboard` | Registrar un empleado: persona, cuenta y usuario operativo | `application_users:create` | `HIGH_RISK` | [Ver](#37-post-companiescompany_idemployeesonboard) |
 | 38 | `PUT` | `/application-users/{application_user_id}/employee` | Actualizar un empleado: persona, cuenta de Keycloak y usuario operativo | `application_users:update` | `HIGH_RISK` | [Ver](#38-put-application-usersapplication_user_idemployee) |
+| 39 | `PUT` | `/companies/{company_id}/with-organization` | Actualizar la empresa y su organización | `companies:update` | `HIGH_RISK` | [Ver](#39-put-companiescompany_idwith-organization) |
 
 Todos los permisos de la tabla empiezan por `perm:operational-context:`.
 
@@ -2079,6 +2080,91 @@ Ejemplo de respuesta `200` (valores ilustrativos):
 | `422 …VALIDATION_ERROR` | Cuerpo vacío, `null` donde no se admite, o campos que no se cambian aquí (`verification_status`, `username`, `version`…) | Corregir el cuerpo |
 | `503` con `dependency` | Party Identity o Keycloak no respondió | Repetir la misma solicitud |
 
+### 39. `PUT /companies/{company_id}/with-organization`
+
+| | |
+|---|---|
+| Clasificación | `HIGH_RISK` · cambia la organización de la empresa en Party Identity y la empresa |
+| URL | `https://sio-operational-context-dev.onrender.com/api/v1/companies/{company_id}/with-organization` |
+| Permisos | `perm:operational-context:companies:update` (`superadmin` y `admin` de la empresa) |
+| Party Identity | La organización se lee y se cambia con el token de quien llama (debe poder modificar organizaciones) |
+| Disponibilidad | Nueva; disponible tras el próximo despliegue de Operational Context |
+
+Reúne «Actualizar la organización» (`PUT /organization-identities/{id}` de Party Identity) y «Modificar
+empresa» (operación 6). Es un `PUT` parcial: solo cambian las partes y los campos enviados. La organización es la
+que la empresa ya tiene (`organization_identity_id`): aquí no se cambia por otra, y el estado de la empresa se
+cambia con sus operaciones propias.
+
+Es todo o nada (Constitución D29): con `version`, si la empresa cambió desde que se leyó responde `409
+VERSION_CONFLICT` antes de tocar nada; las fallas pasajeras se reintentan hasta tres veces y, si la empresa falla,
+la organización vuelve a sus valores anteriores. La respuesta de error trae `failed_step` (`organization` o
+`company`), `company_update` con el resultado de cada pieza (`ROLLED_BACK`, `UNCHANGED`, `FAILED`, `NOT_STARTED`) y
+`rollback` (`complete`, `undone`, `kept`).
+
+La organización es de todo SIO: lo que cambie aquí (razón social, NIT, página web) se ve en todas las empresas
+donde aparezca.
+
+Parámetro de ruta: `company_id` ([company_id](../parametros/company-id.md)).
+
+Cuerpo (`CompanyWithOrganizationUpdateRequest`, al menos `organization` o `company`):
+
+| Campo | Tipo | Validación |
+|---|---|---|
+| `organization.country_id`, `identification_type`, `identification_number`, `legal_name` | UUID / string | No admiten `null`; el número debe cumplir la regla del tipo |
+| `organization.trade_name`, `organization_type`, `registration_status`, `website` | string \| null | `null` los borra |
+| `company.email`, `phone`, `address_line`, `postal_code` | string \| null | Mismas reglas que la operación 6; `null` los borra |
+| `company.country_id`, `administrative_division_id`, `city_id` | UUID \| null | Activos y coherentes en Geography |
+| `company.latitude`, `company.longitude` | number \| null | Van juntas |
+| `company.timezone`, `company.default_currency` | string | No admiten `null` |
+| `version` | integer \| null | ≥ 1; versión de la empresa leída. Sin ella no se controla |
+
+Cada parte enviada debe traer al menos un campo; `organization_identity_id` y `status` no se admiten (`422`).
+
+Ejemplo de solicitud:
+
+```bash
+curl -sS -X PUT "https://sio-operational-context-dev.onrender.com/api/v1/companies/$COMPANY_ID/with-organization" \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "organization": {
+      "trade_name": "Ferretería Ejemplo",
+      "website": "https://www.ferreteria-ejemplo.test"
+    },
+    "company": {
+      "phone": "+57 601 555 0101"
+    }
+  }'
+```
+
+Ejemplo de respuesta `200` (valores ilustrativos):
+
+```json
+{
+  "organization": {
+    "result": "UPDATED",
+    "organization_identity_id": "4d3c2b1a-0f9e-4d8c-8b7a-6f5e4d3c2b1a",
+    "fields": ["trade_name", "website"]
+  },
+  "company": {
+    "result": "UPDATED",
+    "company_id": "9e8d7c6b-5a49-4382-a716-f5e4d3c2b1a0",
+    "version": 3,
+    "fields": ["phone"]
+  }
+}
+```
+
+| Respuesta | Causa | Qué hacer |
+|---|---|---|
+| `403 OPERATIONAL_CONTEXT.FORBIDDEN` | Falta `companies:update`, o el token no puede modificar organizaciones en Party Identity | Lo hacen `superadmin` y `admin` |
+| `404 …NOT_FOUND` | La empresa no existe o no es del usuario | Comprobar `/me/operational-context` |
+| `409 …VERSION_CONFLICT` | La empresa cambió desde que se leyó; no se tocó nada | Recargar y repetir |
+| `422 …ORGANIZATION_IDENTITY_NOT_FOUND` | La organización de la empresa ya no existe en Party Identity | Revisar la organización |
+| `422` de Party Identity (con `failed_step` `organization`) | Party Identity rechazó un campo de la organización | Corregir el campo indicado en `errors[0].field` (`organization.…`) |
+| `422 …VALIDATION_ERROR` | Cuerpo vacío, parte vacía, `null` donde no se admite o campo desconocido | Corregir el cuerpo |
+| `503` con `dependency` | Party Identity o la base no respondió; la organización se deshizo | Repetir la misma solicitud |
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2110,7 +2196,7 @@ Ejemplo de respuesta `200` (valores ilustrativos):
 | Verificación | Resultado |
 |---|---|
 | Operaciones en el OpenAPI desplegado | 33 (la 34 se agrega en el próximo despliegue) |
-| Operaciones documentadas | 38 (de la 35 a la 38 se agregan en el próximo despliegue) |
+| Operaciones documentadas | 39 (de la 35 a la 39 se agregan en el próximo despliegue) |
 | Permisos contrastados con el código | Sí (`api/companies.py`, `branches.py`, `application_users.py`, `user_branches.py`, `branch_employees.py`, `advisor_assignments.py`, `operational_access.py`) |
 | Esquemas contrastados | Sí (`api/schemas/*.py`, `application/access_scope.py`, `domain/access.py`, `api/errors.py`) |
 | Verificado | En asesores, el inicio de vigencia es el valor enviado o el instante actual; nunca puede ser futuro y debe llevar zona horaria |

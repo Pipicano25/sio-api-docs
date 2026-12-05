@@ -111,7 +111,7 @@ Respuesta `200` (modelo `PurchasePage`; valores ilustrativos):
 |---|---|
 | Método y ruta | `POST /api/v1/companies/{company_id}/purchases` |
 | URL completa | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases` |
-| Permiso | `perm:purchase:purchases:create`; además `perm:purchase:purchase_details:create` si se envían líneas y `perm:purchase:purchase_line_taxes:override` si alguna línea trae `tax_percentage` |
+| Permiso | `perm:purchase:purchases:create`; además `perm:purchase:purchase_details:create` si se envían líneas |
 | Clasificación | `WRITE` (crea un borrador editable) |
 
 Cuerpo (modelo `PurchaseCreateIn`; no admite campos adicionales):
@@ -126,7 +126,7 @@ Cuerpo (modelo `PurchaseCreateIn`; no admite campos adicionales):
 | `promised_delivery_at` | date-time con zona \| null | No | — |
 | `supplier_document_number` | string \| null | No | 1 a 100 caracteres |
 | `observations` | string \| null | No | Hasta 2000 caracteres |
-| `lines` | array | No | Hasta 100 líneas; una presentación a lo sumo en una línea; cada línea con `company_product_id`, `company_product_presentation_id`, `supplier_product_id` opcional, `quantity` y `unit_cost` > 0 (hasta 4 decimales), `discount_amount` opcional (hasta 2 decimales) y `tax_percentage` opcional (0 a 100) |
+| `lines` | array | No | Hasta 100 líneas; una presentación a lo sumo en una línea; cada línea con `company_product_id`, `company_product_presentation_id`, `supplier_product_id` opcional, `quantity` y `unit_cost` > 0 (hasta 4 decimales), `discount_amount` opcional (hasta 2 decimales) y `tax_percentage` **obligatoria** (0 a 100, hasta 4 decimales; `0` es válido; sin ella `422 REQUIRED`, con `null` `422 PURCHASE_TAX_REQUIRED`) |
 
 ```json
 {
@@ -145,7 +145,8 @@ Cuerpo (modelo `PurchaseCreateIn`; no admite campos adicionales):
       "supplier_product_id": null,
       "quantity": "10",
       "unit_cost": "50000",
-      "discount_amount": "0"
+      "discount_amount": "0",
+      "tax_percentage": "19"
     }
   ]
 }
@@ -165,7 +166,7 @@ La respuesta `201` devuelve la compra con sus líneas (`status` `DRAFT`, `versio
 | `404` | `PURCHASE.NOT_FOUND` | Sin membresía `ACTIVE` en la empresa, empresa inexistente o sucursal de otra empresa | Volver a leer el contexto operativo |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | La misma presentación aparece en más de una línea | Agrupar la cantidad en una sola línea |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Una referencia existe pero no es apta (proveedor no activo, producto no comprable, condición de pago no vigente…); el detalle va en `errors[]` | Mostrar cada error junto a su campo |
-| `422` | `PURCHASE.VALIDATION_ERROR` | Campo obligatorio ausente, formato o importe inválido, referencia inexistente, fecha futura o campo desconocido | Corregir el formulario según `errors[]` |
+| `422` | `PURCHASE.VALIDATION_ERROR` | Campo obligatorio ausente (incluida la `tax_percentage` de una línea: `REQUIRED`, o `PURCHASE_TAX_REQUIRED` si viene en `null`), formato o importe inválido, referencia inexistente, fecha futura o campo desconocido | Corregir el formulario según `errors[]` |
 | `503` | `PURCHASE.DEPENDENCY_UNAVAILABLE` | Operational Context, Commercial Relationship, Party Identity, Payment Reference o Product Catalog no responden (`dependency` lo indica) | Reintentar más tarde |
 
 ## Cómo usarlo después
@@ -190,5 +191,5 @@ Los pasos completos están en [Registrar una compra](../ejemplos/registrar-compr
 | `403 PURCHASE.BRANCH_ACCESS_DENIED` | La sucursal de la compra o la empresa están inactivas |
 | `409 PURCHASE.VERSION_CONFLICT` | El `version` enviado no es el actual |
 | `409 PURCHASE.INVALID_STATUS` | La acción no está permitida en el estado actual (por ejemplo, editar líneas de una compra confirmada) |
-| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Al confirmar, alguna línea no tiene tasa de impuesto de compra |
+| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Al confirmar un borrador anterior a la tasa obligatoria por línea, alguna línea quedó sin tasa de impuesto de compra (se corrige guardando la línea con `tax_percentage`) |
 | `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED` | Al confirmar, alguna presentación no tiene política de ganancia en una lista vigente ([pricing-policy-id](pricing-policy-id.md)) |

@@ -61,7 +61,7 @@ export const puede = (roles: string[], servicio: string, recurso: string, accion
 | `perm:sales:sales:create` | Solo crear ventas |
 | `perm:operational-context:all:read` | Todas las lecturas de Operational Context, incluido `/me/operational-context` |
 
-**Acciones especiales.** Algunas acciones no son CRUD y los comodines `read`, `create`, `update` o `delete` **no** las cubren; solo las cubre el permiso exacto o un comodín con acción `all` (`perm:all:all:all`, `perm:{servicio}:all:all`). Ejemplos verificados en el código: `perm:operational-context:platform:administer`, `perm:operational-context:platform:lookup`, `perm:sales:sales:read-profitability`, `perm:purchase:purchase_line_taxes:override`, `perm:commercial-relationship:automatic_price_applications:resolve`, `perm:commercial-relationship:automatic_price_update_requests:submit`, `perm:product-catalog:first-use:register`.
+**Acciones especiales.** Algunas acciones no son CRUD y los comodines `read`, `create`, `update` o `delete` **no** las cubren; solo las cubre el permiso exacto o un comodín con acción `all` (`perm:all:all:all`, `perm:{servicio}:all:all`). Ejemplos verificados en el código: `perm:operational-context:platform:administer`, `perm:operational-context:platform:lookup`, `perm:sales:sales:read-profitability`, `perm:commercial-relationship:automatic_price_applications:resolve`, `perm:commercial-relationship:automatic_price_update_requests:submit`, `perm:product-catalog:first-use:register`. El rol `perm:purchase:purchase_line_taxes:override` sigue existiendo en Keycloak, pero Purchase ya no lo exige: la tasa de impuesto de cada línea de compra es obligatoria y la envía cualquier usuario con permiso para crear o editar líneas.
 
 ## 3. Nombres de servicio usados en los permisos
 

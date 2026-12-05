@@ -129,6 +129,8 @@ curl -sS -X PUT 'https://sio-party-identity-dev.onrender.com/api/v1/person-ident
 | 55 | `POST` | `/person-identities:ensure` | Crear o completar la persona y su contacto | `person_identities:create`, `person_identities:read` y, si llega el perfil, `person_contact_profiles:create` | `WRITE` | [Ver](#55-post-person-identitiesensure) |
 | 56 | `DELETE` | `/person-identities/{person_identity_id}` | Descartar una persona recién creada (deshacer un alta) | `person_identities:create` | `WRITE` | [Ver](#56-delete-person-identitiesperson_identity_id) |
 | 57 | `DELETE` | `/organization-identities/{organization_identity_id}` | Descartar una organización recién creada (deshacer un alta) | `organization_identities:create` | `WRITE` | [Ver](#57-delete-organization-identitiesorganization_identity_id) |
+| 58 | `GET` | `/person-contact-profiles` | Perfil vigente de varias personas (hasta 100) | `person_contact_profiles:read` | `READ` | [Ver](#58-get-person-contact-profiles) |
+| 59 | `GET` | `/organization-contact-profiles` | Perfil vigente de varias organizaciones (hasta 100) | `organization_contact_profiles:read` | `READ` | [Ver](#59-get-organization-contact-profiles) |
 
 ## Validación de números de identificación
 
@@ -2410,6 +2412,75 @@ curl -sS -X DELETE "https://sio-party-identity-dev.onrender.com/api/v1/organizat
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
+### 58. `GET /person-contact-profiles`
+
+| | |
+|---|---|
+| Clasificación | `READ` · Perfil vigente de varias personas en una llamada |
+| URL | `https://sio-party-identity-dev.onrender.com/api/v1/person-contact-profiles` |
+| Permiso | `perm:party-identity:person_contact_profiles:read` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `person_identity_id` | query (repetible) | UUID, de 1 a 100 | Sí | Las personas de una búsqueda (operación 3) |
+
+Efecto: ninguno (lectura). Devuelve una lista con el perfil vigente (el mismo de la operación 21) de cada persona
+pedida que lo tiene, en el orden pedido; las que no tienen perfil vigente, o no existen, no aparecen. Sin ids o con más
+de 100 → `422`. La usa Commercial Relationship para dar el contacto de los candidatos a cliente de una página.
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS 'https://sio-party-identity-dev.onrender.com/api/v1/person-contact-profiles?person_identity_id=a0e1d2c3-b4a5-4968-8776-655443322110&person_identity_id=7c9e6679-7425-40de-944b-e07fc1f90ae7' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Ejemplo de respuesta `200` (lista de `PersonContactProfileResponse`; solo la primera persona tiene perfil):
+
+```json
+[
+  {
+    "id": "83a0eb3f-0729-43a8-8f64-a340e9e89003",
+    "email": "ana.perez@ejemplo.com",
+    "phone": "+57 300 123 4567",
+    "address_line": "Calle 10 # 5-20",
+    "country_id": "c0a80101-0000-4000-8000-000000000001",
+    "administrative_division_id": "c0a80101-0000-4000-8000-000000000002",
+    "city_id": "c0a80101-0000-4000-8000-000000000003",
+    "postal_code": null,
+    "is_active": true,
+    "valid_from": "2026-10-01T00:00:00Z",
+    "valid_to": null,
+    "confirmed_by_company_id": "550e8400-e29b-41d4-a716-446655440000",
+    "confirmed_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+    "version": 1,
+    "created_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+    "updated_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+    "created_at": "2026-10-19T15:04:05Z",
+    "updated_at": "2026-10-19T15:04:05Z",
+    "person_identity_id": "a0e1d2c3-b4a5-4968-8776-655443322110"
+  }
+]
+```
+
+### 59. `GET /organization-contact-profiles`
+
+| | |
+|---|---|
+| Clasificación | `READ` · Perfil vigente de varias organizaciones en una llamada |
+| URL | `https://sio-party-identity-dev.onrender.com/api/v1/organization-contact-profiles` |
+| Permiso | `perm:party-identity:organization_contact_profiles:read` |
+
+Igual que la operación 58, con el parámetro repetible `organization_identity_id` (de 1 a 100). Cada elemento es el
+perfil vigente de la operación 26 (`OrganizationContactProfileResponse`, con `organization_identity_id`).
+
+Ejemplo de solicitud (valores ilustrativos):
+
+```bash
+curl -sS 'https://sio-party-identity-dev.onrender.com/api/v1/organization-contact-profiles?organization_identity_id=0f8e7d6c-5b4a-4392-8170-6f5e4d3c2b1a' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2437,8 +2508,8 @@ curl -sS -X DELETE "https://sio-party-identity-dev.onrender.com/api/v1/organizat
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 54 (la 55, la 56 y la 57 llegan con el próximo despliegue) |
-| Operaciones documentadas | 57 |
+| Operaciones en el OpenAPI desplegado | 54 (de la 55 a la 59 llegan con el próximo despliegue) |
+| Operaciones documentadas | 59 |
 | Permisos contrastados con el código | Sí (`api/person_identities.py`, `organization_identities.py`, `identification_type_rules.py`, `contact_profiles.py`, `contact_persons.py`, `business_sectors.py`, `legal_representatives.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado; `application/exceptions.py`; `application/identification_rules.py`) |
 | Verificado | `valid_from` omitido en sectores económicos y representantes legales toma la fecha y hora actuales del servicio |

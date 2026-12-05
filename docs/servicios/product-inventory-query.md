@@ -43,7 +43,9 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 
 | Bloque | Permiso que lo habilita | Qué aparece | Filtros que lo exigen |
 |---|---|---|---|
-| Precios | `perm:commercial-relationship:price_list_items:read` | `presentations[].price` | `price_list_id` no produce `403`, pero sin el permiso no se devuelve precio |
+| Precios | `perm:commercial-relationship:price_list_items:read` | `presentations[].prices` | `price_list_id` no produce `403`, pero sin el permiso no se devuelve precio |
+
+En productos, `prices` (desde el 2026-12-05; reemplaza al antiguo `price`) trae el precio de la presentación en **todas** las listas activas y vigentes de la moneda del producto que tienen precio para ella, cada uno con `price_list_id`, `price_list_code`, `price_list_name`, `is_default`, `price_list_item_id`, `unit_price` y `currency_code`. **El primero es el que se usaría**: el de la lista indicada en `price_list_id` o, sin ella, el de la lista predeterminada; si esa lista no tiene precio para la presentación, o la empresa no tiene lista predeterminada, el más alto. Después vienen los demás, **de mayor a menor**. `[]` si ninguna lista tiene precio (la presentación no se puede vender todavía). Para vender a uno de esos precios, la línea de la venta lleva su `price_list_id`.
 | Existencias | `perm:product-inventory-query:stock:read` | `stock` (total, por sucursal y equivalencias) | `stock_state` |
 | Mínimos | `perm:inventory:product-policies:read` | `stock.branches[].minimum_stock` y `minimum_state` | `minimum_state` |
 
@@ -237,13 +239,17 @@ Respuesta `200` (`CursorPage[ProductOverview]`; valores ilustrativos; token con 
           "is_sellable": true,
           "base_quantity_factor": "1.0000",
           "stock": {"whole_units": 800, "remainder_base_quantity": "0.0000"},
-          "price": {
-            "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-            "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
-            "unit_price": "800.00",
-            "currency_code": "COP",
-            "resolution": "PRICE_LIST_ITEM"
-          }
+          "prices": [
+            {
+              "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+              "price_list_code": "PUBLICO",
+              "price_list_name": "Precios al público",
+              "is_default": true,
+              "price_list_item_id": "6f7a8b9c-0d1e-4f2a-9b3c-4d5e6f7a8b9c",
+              "unit_price": "800.00",
+              "currency_code": "COP"
+            }
+          ]
         }
       ],
       "stock": {
@@ -285,7 +291,7 @@ Campos destacados de `ProductOverview`:
 | `identifiers[]` | Códigos de barras u otros identificadores globales (`type`, `value`, `is_primary`, presentación asociada) |
 | `image_url` | URL de la imagen principal construida por Product Catalog (referencia firmada; se copia tal cual). `null` si `has_image` es `false`. El ejemplo es ilustrativo. Spec 024: pasa a cada presentación ([ver](#imágenes-por-presentación-spec-024-pendiente-de-despliegue)) |
 | `presentations[].base_quantity_factor` | Unidades base por presentación, 4 decimales |
-| `presentations[].price.resolution` | `PRICE_LIST_ITEM` (precio encontrado), `NO_PRICE_IN_LIST`, `NO_APPLICABLE_PRICE_LIST` o `PRICE_LIST_NOT_APPLICABLE`, tal como los informa Commercial Relationship; `unit_price` es `null` salvo en el primero |
+| `presentations[].prices` | Precios de la presentación por lista: primero el que se usaría y después los demás de mayor a menor; `[]` si no tiene precio en ninguna lista |
 | `stock.branches[].balance_state` | `REGISTERED` (hay saldo registrado, aunque sea cero) o `NOT_REGISTERED` |
 | `stock.branches[].minimum_state` | `NO_POLICY`, `BELOW_MINIMUM`, `AT_MINIMUM`, `ABOVE_MINIMUM` |
 | `stock.equivalences[]` | Cuántas unidades enteras de cada presentación caben en el total y el resto en unidad base |
@@ -362,7 +368,7 @@ Ejemplo de respuesta `200` (`CursorPage_ProductOverview_`; valores ilustrativos)
           "status": "ACTIVE",
           "is_sellable": true,
           "base_quantity_factor": "1",
-          "price": null
+          "prices": []
         }
       ],
       "stock": null

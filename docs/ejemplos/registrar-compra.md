@@ -16,7 +16,7 @@ Flujo de compras del MVP: compra de contado, confirmación (numera, no mueve inv
 
 ## 3. Productos y presentaciones comprables
 
-`GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-products?is_purchasable=true&status=ACTIVE` → [company_product_id](../parametros/company-product-id.md); y `GET …/company-product-presentations?company_product_id=…&is_purchasable=true` → [company_product_presentation_id](../parametros/company-product-presentation-id.md) (preferir `is_default_purchase`). Comprobar que el producto tenga `purchase_tax_percentage` configurado; si es `null`, la confirmación fallará con `409 PURCHASE_TAX_NOT_CONFIGURED` (lo configura un administrador con [Commercial Relationship, operación 11](../servicios/commercial-relationship.md#11-put-company-productscompany_product_idpurchase-tax)).
+`GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-products?is_purchasable=true&status=ACTIVE` → [company_product_id](../parametros/company-product-id.md); y `GET …/company-product-presentations?company_product_id=…&is_purchasable=true` → [company_product_presentation_id](../parametros/company-product-presentation-id.md) (preferir `is_default_purchase`). El `purchase_tax_percentage` del producto, si está configurado, sirve para prellenar la tasa de la línea; la compra ya no lo usa para calcular el impuesto.
 
 ## 4. Método de pago
 
@@ -38,13 +38,14 @@ Flujo de compras del MVP: compra de contado, confirmación (numera, no mueve inv
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
       "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "quantity": "10",
-      "unit_cost": "50000.00"
+      "unit_cost": "50000.00",
+      "tax_percentage": "19"
     }
   ]
 }
 ```
 
-Con un proveedor ya asociado se puede enviar `company_supplier_id` en lugar de `organization_identity_id` (uno de los dos, nunca ambos: `422 SUPPLIER_REQUIRED`). `unit_cost` es por presentación; el impuesto lo calcula el servidor con la tasa del producto (`tax_percentage` solo con `perm:purchase:purchase_line_taxes:override`). Respuesta `201` con `id` (`purchase_id`), `version`, `status: "DRAFT"`.
+Con un proveedor ya asociado se puede enviar `company_supplier_id` en lugar de `organization_identity_id` (uno de los dos, nunca ambos: `422 SUPPLIER_REQUIRED`). `unit_cost` es por presentación; `tax_percentage` es obligatoria en cada línea (la tasa de la factura del proveedor, de 0 a 100; `0` es válido; sin ella `422 REQUIRED`, con `null` `422 PURCHASE_TAX_REQUIRED`) y con ella el servidor calcula el impuesto. Respuesta `201` con `id` (`purchase_id`), `version`, `status: "DRAFT"`.
 
 ## 6. Ajustar líneas (opcional)
 
@@ -56,7 +57,7 @@ Con un proveedor ya asociado se puede enviar `company_supplier_id` en lugar de `
 
 | Respuesta | Acción |
 |---|---|
-| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` / `PURCHASE_TAX_CHANGED` | Configurar la tasa del producto o volver a guardar la línea |
+| `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` / `PURCHASE_TAX_CHANGED` | Solo en borradores anteriores a la tasa obligatoria por línea: volver a guardar la línea con `tax_percentage` |
 | `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED` | Un administrador debe crear la política de ganancia en Commercial Relationship (operaciones 61–70) |
 | `409 PURCHASE.SEQUENCE_NOT_CONFIGURED` | Crear la secuencia de compras (operaciones 18–23) |
 

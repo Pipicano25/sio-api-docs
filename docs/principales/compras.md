@@ -36,7 +36,7 @@ Orden habitual de una compra: [API 1](#1-buscar-el-proveedor) (cualquier organiz
 | Secuencia de numeración de compras activa (sucursal o empresa) | [API 19 de Administración empresarial](administracion-empresarial.md#19-crear-una-secuencia-de-numeración) | `409 PURCHASE.SEQUENCE_NOT_CONFIGURED` al confirmar |
 | Proveedor: cualquier organización `ACTIVE` de Party Identity con tipo y número de identificación. Si no es proveedor de la empresa se asocia al crear el borrador, y si está `INACTIVE` o `BLOCKED` se reactiva o desbloquea. Asociarlo antes en [Gestión de proveedores](gestion-de-proveedores.md) es opcional | [API 1](#1-buscar-el-proveedor) | `422 PURCHASE.VALIDATION_ERROR` (`ORGANIZATION_IDENTITY_NOT_FOUND`) u `409 PURCHASE.REFERENCES_NOT_ELIGIBLE` (`ORGANIZATION_IDENTITY_INACTIVE`, `ORGANIZATION_IDENTIFICATION_MISSING`) |
 | Producto `ACTIVE`, comprable y con control de inventario; presentación `ACTIVE` y comprable | [Productos y precios](productos-y-precios.md) | `409 PURCHASE.REFERENCES_NOT_ELIGIBLE` (`PRODUCT_NOT_PURCHASABLE`, `PRODUCT_NOT_INVENTORY_CONTROLLED`, `PRESENTATION_NOT_PURCHASABLE`…) |
-| Tasa de impuesto de compra del producto configurada (`0` es válido) o tasa ajustada en la línea | [Productos y precios](productos-y-precios.md) (ficha [CR 11](../servicios/commercial-relationship.md#11-put-company-productscompany_product_idpurchase-tax)) | `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` al confirmar |
+| Tasa de impuesto de compra en **cada línea** (`tax_percentage`, la de la factura del proveedor; `0` es válido). La tasa del producto ([CR 11](../servicios/commercial-relationship.md#11-put-company-productscompany_product_idpurchase-tax)) ya no se usa para calcular; puede servir para prellenarla | [API 4](#4-crear-la-compra-en-borrador) y [API 5](#5-agregar-una-línea) | `422 PURCHASE.VALIDATION_ERROR` (`REQUIRED` o `PURCHASE_TAX_REQUIRED`) al guardar la línea; `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` al confirmar solo en borradores anteriores con líneas sin tasa |
 | Política de ganancia aplicable a cada presentación en una lista activa y vigente de la moneda de la compra (un porcentaje `0` es válido) | [Productos y precios](productos-y-precios.md) | `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED` al confirmar |
 | Método de pago `ACTIVE` | Payment Reference (guía [payment_method_id](../parametros/payment-method-id.md)) | `422 VALIDATION_ERROR` (`PAYMENT_METHOD_NOT_FOUND`) o `409 REFERENCES_NOT_ELIGIBLE` (`PAYMENT_METHOD_INACTIVE`) |
 
@@ -45,7 +45,7 @@ Convenciones de todo el módulo:
 - `TU_ACCESS_TOKEN` es el Access Token de [Acceso y contexto operativo](acceso-y-contexto-operativo.md); los UUID son ficticios.
 - Todas las API de escritura con cuerpo JSON de Purchase y de Commercial Relationship **rechazan campos desconocidos** con `422 …VALIDATION_ERROR` (en Purchase con `errors[].code` `UNKNOWN_FIELD`). Purchase no acepta `tax_amount` ni totales en el cuerpo: los calcula el servidor.
 - Errores comunes a todas las API de este módulo (no se repiten en cada tabla): `401` con `{"detail": "Se requiere un token de acceso Bearer"}` u otro `detail` cuando el token falta, venció o no es válido (renovar una vez y reintentar; si falla, volver al login); `403` con `code` `PURCHASE.FORBIDDEN` o `COMMERCIAL_RELATIONSHIP.FORBIDDEN` cuando el token no tiene el permiso indicado o, en Purchase, cuando es de una cuenta de servicio (mostrar que faltan permisos y el `trace_id`); `503` con `code` `…DEPENDENCY_UNAVAILABLE` y la extensión `dependency` cuando la base de datos u otro servicio no responde (reintentar más tarde). Los demás errores llegan en Problem Details (`application/problem+json`) con `code` `PURCHASE.…` o `COMMERCIAL_RELATIONSHIP.…` y `trace_id`; ver la [guía de errores](../guias/errores.md).
-- **Errores de validación de Purchase.** `422 PURCHASE.VALIDATION_ERROR` trae `errors[]` con `field` (por ejemplo `lines[0].unit_cost`), `message`, `code` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`, `QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`, `UNIT_COST_NOT_POSITIVE`, `BASE_UNIT_COST_NOT_POSITIVE`, `DISCOUNT_EXCEEDS_SUBTOTAL`, `NET_COST_NOT_POSITIVE`, `TAX_PERCENTAGE_OUT_OF_RANGE`, `LINES_LIMIT_EXCEEDED`, referencias inexistentes como `SUPPLIER_NOT_FOUND`…) y, si aplica, `line_number`. Una referencia que existe pero no es apta responde `409 PURCHASE.REFERENCES_NOT_ELIGIBLE` con la misma forma de `errors[]`. Si hay errores de ambas clases, se informa primero el `422`.
+- **Errores de validación de Purchase.** `422 PURCHASE.VALIDATION_ERROR` trae `errors[]` con `field` (por ejemplo `lines[0].unit_cost`), `message`, `code` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`, `QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`, `UNIT_COST_NOT_POSITIVE`, `BASE_UNIT_COST_NOT_POSITIVE`, `DISCOUNT_EXCEEDS_SUBTOTAL`, `NET_COST_NOT_POSITIVE`, `TAX_PERCENTAGE_OUT_OF_RANGE`, `PURCHASE_TAX_REQUIRED`, `LINES_LIMIT_EXCEEDED`, referencias inexistentes como `SUPPLIER_NOT_FOUND`…) y, si aplica, `line_number`. Una referencia que existe pero no es apta responde `409 PURCHASE.REFERENCES_NOT_ELIGIBLE` con la misma forma de `errors[]`. Si hay errores de ambas clases, se informa primero el `422`.
 - **Alcance.** Las lecturas de Purchase exigen membresía `ACTIVE` en la empresa; las escrituras exigen además que la sucursal de la compra y la empresa estén activas (si no, `403 PURCHASE.BRANCH_ACCESS_DENIED`). No se exige asignación a la sucursal: desde la enmienda 2026-11-19 la membresía `ACTIVE` da acceso a todas las sucursales activas y lo que puede hacer el usuario lo limitan sus permisos de Keycloak. Fuera de la empresa la respuesta es `404 PURCHASE.NOT_FOUND`, igual que si no existiera. Commercial Relationship responde `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` sin membresía `ACTIVE`.
 - **Control de versión.** `version` es **opcional** en toda escritura sobre una compra (en el cuerpo o, al eliminar una línea, en la consulta `?version=`); cada cambio la incrementa en 1. Si se envía y otra persona cambió la compra antes, la respuesta es `409 PURCHASE.VERSION_CONFLICT`: volver a leer la compra ([API 8](#8-consultar-la-compra-con-impuestos-y-totales)) y repetir con la nueva `version`. Si no se envía, el cambio se aplica sobre lo vigente. Enviarla es recomendable para detectar cambios simultáneos.
 - **Modificación parcial.** El `PUT` de una línea lleva solo los campos que cambian; un campo ausente no cambia, `null` borra un campo opcional y en uno obligatorio responde `422`; un cuerpo vacío `{}` o solo con `version` responde `422`. La confirmación acepta `{}` o ningún cuerpo; la recepción exige `full_receipt_confirmed` y la anulación `reason`.
@@ -364,13 +364,13 @@ curl -X POST \
 
 **Método:** `POST`
 **URL:** `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases`
-**Permiso requerido:** `perm:purchase:purchases:create`; además `perm:purchase:purchase_details:create` si el cuerpo trae líneas y `perm:purchase:purchase_line_taxes:override` si alguna línea trae `tax_percentage`
+**Permiso requerido:** `perm:purchase:purchases:create`; además `perm:purchase:purchase_details:create` si el cuerpo trae líneas
 
 ### ¿Qué hace esta API?
 
-Crea una compra en estado `DRAFT` para una sucursal y un proveedor, con su método de pago y, opcionalmente, sus primeras líneas (hasta 100). El proveedor se indica con `company_supplier_id` (ya asociado a la empresa) **o** con `organization_identity_id` (cualquier organización activa de Party Identity), nunca con los dos. En borrador todo se puede cambiar; no hay número de documento ni movimiento de inventario. El servidor calcula por línea el subtotal, el impuesto (con la tasa de compra del producto o la tasa ajustada de la línea), el total, la cantidad en unidad base y el costo por unidad base que recibirá Inventory, y los totales de la cabecera.
+Crea una compra en estado `DRAFT` para una sucursal y un proveedor, con su método de pago y, opcionalmente, sus primeras líneas (hasta 100). El proveedor se indica con `company_supplier_id` (ya asociado a la empresa) **o** con `organization_identity_id` (cualquier organización activa de Party Identity), nunca con los dos. En borrador todo se puede cambiar; no hay número de documento ni movimiento de inventario. El servidor calcula por línea el subtotal, el impuesto (con la tasa `tax_percentage` que trae cada línea, obligatoria), el total, la cantidad en unidad base y el costo por unidad base que recibirá Inventory, y los totales de la cabecera.
 
-Efectos verificados en el código: valida en este orden el acceso a la sucursal (`403 BRANCH_ACCESS_DENIED`), los importes de cada línea (`422`), que ninguna presentación se repita (`409 DUPLICATE_PRESENTATION_IN_PURCHASE`) y todas las referencias contra sus servicios (empresa, sucursal, proveedor y su identificación en Party Identity, condición de pago, método de pago, productos, presentaciones y productos de proveedor; primero los `422` y luego los `409`). La moneda de la compra es la moneda funcional de la empresa y queda fija. Crea la compra con `status` `DRAFT`, `version` `1`, `number` `null` y `receipt_status` `null`, y registra `CREATE_PURCHASE` (y `OVERRIDE_PURCHASE_LINE_TAX` por cada línea con tasa ajustada) en Audit. La respuesta `201` no incluye cabecera `Location`. Las líneas sin tasa de impuesto se aceptan en borrador con impuesto `0` y la advertencia `PURCHASE_TAX_NOT_CONFIGURED` en `lines[].warnings`; las presentaciones sin política de ganancia, con `PRICING_POLICY_NOT_CONFIGURED`. Ambas bloquearán la confirmación.
+Efectos verificados en el código: valida en este orden el acceso a la sucursal (`403 BRANCH_ACCESS_DENIED`), los importes de cada línea (`422`), que ninguna presentación se repita (`409 DUPLICATE_PRESENTATION_IN_PURCHASE`) y todas las referencias contra sus servicios (empresa, sucursal, proveedor y su identificación en Party Identity, condición de pago, método de pago, productos, presentaciones y productos de proveedor; primero los `422` y luego los `409`). La moneda de la compra es la moneda funcional de la empresa y queda fija. Crea la compra con `status` `DRAFT`, `version` `1`, `number` `null` y `receipt_status` `null`, y registra `CREATE_PURCHASE` (y `OVERRIDE_PURCHASE_LINE_TAX` por cada línea cuya tasa difiere de la configurada en el producto; si el producto no tiene tasa o es igual, no se audita) en Audit. La respuesta `201` no incluye cabecera `Location`. Cada línea debe traer `tax_percentage` (sin el campo → `422 REQUIRED`; con `null` → `422 PURCHASE_TAX_REQUIRED`) y queda con `tax_percentage_source` `LINE_OVERRIDE`. Las presentaciones sin política de ganancia se aceptan en borrador con la advertencia `PRICING_POLICY_NOT_CONFIGURED` en `lines[].warnings`, que bloqueará la confirmación.
 
 **Proveedor automático.** Antes de validar, Purchase pide a Commercial Relationship que deje la organización como proveedor `ACTIVE` de la empresa:
 
@@ -405,7 +405,8 @@ curl -X POST \
         "supplier_product_id": null,
         "quantity": "10",
         "unit_cost": "50000",
-        "discount_amount": "0"
+        "discount_amount": "0",
+        "tax_percentage": "19"
       }
     ]
   }'
@@ -429,7 +430,8 @@ curl -X POST \
         "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
         "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
         "quantity": "10",
-        "unit_cost": "50000"
+        "unit_cost": "50000",
+        "tax_percentage": "19"
       }
     ]
   }'
@@ -468,7 +470,8 @@ curl -X POST \
       "supplier_product_id": null,
       "quantity": "10",
       "unit_cost": "50000",
-      "discount_amount": "0"
+      "discount_amount": "0",
+      "tax_percentage": "19"
     }
   ]
 }
@@ -492,7 +495,7 @@ curl -X POST \
 | `lines[].quantity` | decimal (texto o número) | Sí | Cantidad de presentaciones; > 0, hasta 4 decimales; convertida a unidad base no puede necesitar más de 4 decimales | `10` | Formulario |
 | `lines[].unit_cost` | decimal (texto o número) | Sí | Costo por presentación sin impuesto; > 0, hasta 4 decimales; el costo por unidad base resultante debe ser > 0 | `50000` | Formulario (factura del proveedor) |
 | `lines[].discount_amount` | decimal (texto o número) | No; por defecto `0` | Descuento de la línea; ≥ 0, hasta 2 decimales, menor que el subtotal | `0` | Formulario |
-| `lines[].tax_percentage` | decimal (texto o número) \| null | No; exige `perm:purchase:purchase_line_taxes:override` | Tasa de impuesto ajustada a la factura, de 0 a 100 con hasta 4 decimales; sin ella se usa la tasa del producto | `19` | Formulario (solo usuarios autorizados) |
+| `lines[].tax_percentage` | decimal (texto o número) | Sí; no admite `null` | Tasa de impuesto de compra de la línea, de 0 a 100 con hasta 4 decimales (`0` es válido); sin el campo → `422 REQUIRED`; con `null` → `422 PURCHASE_TAX_REQUIRED` | `19` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 
 ### Respuesta exitosa
 
@@ -560,7 +563,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -589,22 +592,22 @@ curl -X POST \
 | `subtotal`, `discount_total`, `tax_total`, `total` | string (2 decimales) | Totales calculados por el servidor |
 | `pending_operation_id` | UUID \| null | Operación de recepción o anulación en curso; consultar con la [API 11](#11-consultar-el-estado-de-las-operaciones) |
 | `lines[].id` | UUID | El `detail_id` que se usa en las API 6 y 7 |
-| `lines[].tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen; `null` si el producto no tiene tasa configurada |
+| `lines[].tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen: `LINE_OVERRIDE` en toda línea nueva; `PRODUCT_DEFAULT` o `null` solo en líneas guardadas antes de que la tasa fuera obligatoria |
 | `lines[].tax_amount`, `subtotal`, `total` | string | `subtotal` = cantidad × costo; `total` = subtotal − descuento + impuesto |
 | `lines[].base_quantity`, `inventory_unit_cost` | string | Cantidad en unidad base y costo por unidad base sin impuesto que entrarán a Inventory al recibir |
-| `lines[].warnings` | array de string | `PURCHASE_TAX_NOT_CONFIGURED` o `PRICING_POLICY_NOT_CONFIGURED`: mostrar aviso; bloquearán la confirmación |
+| `lines[].warnings` | array de string | `PRICING_POLICY_NOT_CONFIGURED` (o `PURCHASE_TAX_NOT_CONFIGURED`, solo en líneas antiguas sin tasa): mostrar aviso; bloquearán la confirmación |
 
 ### Posibles errores
 
 | HTTP | Código | Motivo | Qué debe hacer el frontend |
 |---|---|---|---|
 | `403` | `PURCHASE.BRANCH_ACCESS_DENIED` | La sucursal o la empresa no están activas (ya no se exige asignación a la sucursal) | Elegir una sucursal con `allowed: true` en el contexto operativo o pedir al administrador que reactive la sucursal |
-| `403` | `PURCHASE.FORBIDDEN` | Faltan `purchase_details:create` (cuerpo con líneas) o `purchase_line_taxes:override` (línea con `tax_percentage`) | Quitar las líneas o la tasa, o pedir el permiso |
+| `403` | `PURCHASE.FORBIDDEN` | Falta `purchase_details:create` (cuerpo con líneas) | Quitar las líneas o pedir el permiso |
 | `403` | `PURCHASE.OPERATIONAL_ACCESS_DENIED` | El usuario no tiene permiso para consultar su acceso operativo | Pedir acceso al administrador con el `trace_id` |
 | `404` | `PURCHASE.NOT_FOUND` | La empresa no existe, el usuario no es miembro o la sucursal es de otra empresa | Volver a leer el contexto operativo |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | La misma presentación aparece en dos líneas | Agrupar la cantidad en una sola línea |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Una referencia existe pero no es apta; `errors[].code`: `COMPANY_INACTIVE`, `BRANCH_INACTIVE`, `ORGANIZATION_IDENTITY_INACTIVE` (la organización del proveedor no está activa en Party Identity), `ORGANIZATION_IDENTIFICATION_MISSING`, `PAYMENT_CONDITION_INACTIVE`, `PAYMENT_CONDITION_NOT_VALID_ON_DATE`, `PAYMENT_CONDITION_CURRENCY_MISMATCH`, `PAYMENT_CONDITION_TYPE_INACTIVE`, `PAYMENT_CONDITION_NOT_AVAILABLE`, `PAYMENT_METHOD_INACTIVE`, `PRODUCT_INACTIVE`, `PRODUCT_NOT_PURCHASABLE`, `PRODUCT_NOT_INVENTORY_CONTROLLED`, `PRESENTATION_INACTIVE`, `PRESENTATION_NOT_PURCHASABLE`, `SUPPLIER_PRODUCT_INACTIVE` | Mostrar cada error junto a su campo (`field`, `line_number`) y elegir otra referencia |
-| `422` | `PURCHASE.VALIDATION_ERROR` | Formato o referencia inexistente; `errors[].code`: los de formato de las convenciones y `SUPPLIER_REQUIRED` (falta el proveedor o vienen `company_supplier_id` y `organization_identity_id` a la vez), `SELF_RELATIONSHIP_NOT_ALLOWED` (la organización es la de la propia empresa), `BRANCH_NOT_FOUND`, `OPERATION_DATE_IN_FUTURE`, `SUPPLIER_NOT_FOUND`, `ORGANIZATION_IDENTITY_NOT_FOUND`, `PAYMENT_CONDITION_NOT_FOUND`, `PAYMENT_CONDITION_OF_OTHER_SUPPLIER`, `PAYMENT_CONDITION_TYPE_NOT_FOUND`, `PAYMENT_METHOD_REQUIRED`, `PAYMENT_METHOD_NOT_FOUND`, `COMPANY_PRODUCT_NOT_FOUND`, `PRESENTATION_REQUIRED`, `PRESENTATION_NOT_FOUND`, `PRESENTATION_OF_OTHER_PRODUCT`, `SUPPLIER_PRODUCT_NOT_FOUND`, `SUPPLIER_PRODUCT_MISMATCH`, `BASE_QUANTITY_PRECISION` | Corregir el formulario según `errors[]` |
+| `422` | `PURCHASE.VALIDATION_ERROR` | Formato o referencia inexistente; `errors[].code`: los de formato de las convenciones y `SUPPLIER_REQUIRED` (falta el proveedor o vienen `company_supplier_id` y `organization_identity_id` a la vez), `SELF_RELATIONSHIP_NOT_ALLOWED` (la organización es la de la propia empresa), `BRANCH_NOT_FOUND`, `OPERATION_DATE_IN_FUTURE`, `SUPPLIER_NOT_FOUND`, `ORGANIZATION_IDENTITY_NOT_FOUND`, `PAYMENT_CONDITION_NOT_FOUND`, `PAYMENT_CONDITION_OF_OTHER_SUPPLIER`, `PAYMENT_CONDITION_TYPE_NOT_FOUND`, `PAYMENT_METHOD_REQUIRED`, `PAYMENT_METHOD_NOT_FOUND`, `COMPANY_PRODUCT_NOT_FOUND`, `PRESENTATION_REQUIRED`, `PRESENTATION_NOT_FOUND`, `PRESENTATION_OF_OTHER_PRODUCT`, `SUPPLIER_PRODUCT_NOT_FOUND`, `SUPPLIER_PRODUCT_MISMATCH`, `BASE_QUANTITY_PRECISION`, `PURCHASE_TAX_REQUIRED` (línea con `tax_percentage: null`, `field` `lines[0].tax_percentage`; sin el campo, `REQUIRED` en `lines[0].tax_percentage`) | Corregir el formulario según `errors[]` |
 | `400` | `PURCHASE.MALFORMED_BODY` | El cuerpo no es JSON válido | Error de programación del cliente |
 | `503` | `PURCHASE.DEPENDENCY_UNAVAILABLE` | Operational Context, Commercial Relationship, Party Identity, Payment Reference, Product Catalog o la base no responden (`dependency` indica cuál). También si la cuenta técnica de Purchase no tiene `perm:commercial-relationship:company_suppliers:ensure` en Keycloak | Reintentar más tarde; la compra no se guardó (el proveedor pudo quedar asociado) |
 
@@ -656,13 +659,13 @@ Ejemplo de `422` por costo inválido en una línea:
 
 **Método:** `POST`
 **URL:** `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details`
-**Permiso requerido:** `perm:purchase:purchase_details:create`; además `perm:purchase:purchase_line_taxes:override` si se envía `tax_percentage`
+**Permiso requerido:** `perm:purchase:purchase_details:create`
 
 ### ¿Qué hace esta API?
 
 Agrega una línea a una compra en `DRAFT` y devuelve la compra **completa** con todas sus líneas y los totales recalculados.
 
-Efectos verificados en el código: exige acceso a la sucursal de la compra (sucursal y empresa activas), que no haya una operación en curso (`409 OPERATION_IN_PROGRESS`), que la compra esté en `DRAFT` (`409 INVALID_STATUS`) y, si se envía, que `version` coincida (`409 VERSION_CONFLICT`). Calcula los importes de la línea, valida producto, presentación y producto de proveedor (como en la [API 4](#4-crear-la-compra-en-borrador)), rechaza la presentación ya usada en otra línea (`409 DUPLICATE_PRESENTATION_IN_PURCHASE`) y el exceso de 100 líneas (`422`, `LINES_LIMIT_EXCEEDED`). Asigna el siguiente `line_number`, incrementa `version` y registra `ADD_PURCHASE_DETAIL` (y `OVERRIDE_PURCHASE_LINE_TAX` si hay tasa ajustada) en Audit.
+Efectos verificados en el código: exige acceso a la sucursal de la compra (sucursal y empresa activas), que no haya una operación en curso (`409 OPERATION_IN_PROGRESS`), que la compra esté en `DRAFT` (`409 INVALID_STATUS`) y, si se envía, que `version` coincida (`409 VERSION_CONFLICT`). Calcula los importes de la línea, valida producto, presentación y producto de proveedor (como en la [API 4](#4-crear-la-compra-en-borrador)), rechaza la presentación ya usada en otra línea (`409 DUPLICATE_PRESENTATION_IN_PURCHASE`) y el exceso de 100 líneas (`422`, `LINES_LIMIT_EXCEEDED`). Asigna el siguiente `line_number`, incrementa `version` y registra `ADD_PURCHASE_DETAIL` (y `OVERRIDE_PURCHASE_LINE_TAX` si la tasa de la línea difiere de la configurada en el producto) en Audit. `tax_percentage` es obligatoria: sin el campo → `422 REQUIRED`; con `null` → `422 PURCHASE_TAX_REQUIRED`. La línea queda con `tax_percentage_source` `LINE_OVERRIDE`.
 
 Antes necesita: el `purchase_id` (opcionalmente la `version` vigente de la [API 4](#4-crear-la-compra-en-borrador) u [API 8](#8-consultar-la-compra-con-impuestos-y-totales), para detectar cambios simultáneos) y la presentación comprable ([API 2](#2-buscar-las-presentaciones-comprables)).
 
@@ -680,6 +683,7 @@ curl -X POST \
     "quantity": "5",
     "unit_cost": "48000",
     "discount_amount": "0",
+    "tax_percentage": "19",
     "version": 1
   }'
 ```
@@ -709,6 +713,7 @@ curl -X POST \
   "quantity": "5",
   "unit_cost": "48000",
   "discount_amount": "0",
+  "tax_percentage": "19",
   "version": 1
 }
 ```
@@ -721,7 +726,7 @@ curl -X POST \
 | `quantity` | decimal (texto o número) | Sí | Cantidad de presentaciones; > 0, hasta 4 decimales | `5` | Formulario |
 | `unit_cost` | decimal (texto o número) | Sí | Costo por presentación sin impuesto; > 0, hasta 4 decimales | `48000` | Formulario (factura del proveedor) |
 | `discount_amount` | decimal (texto o número) | No; por defecto `0` | Descuento de la línea; ≥ 0, hasta 2 decimales, menor que el subtotal | `0` | Formulario |
-| `tax_percentage` | decimal (texto o número) \| null | No; exige `perm:purchase:purchase_line_taxes:override` | Tasa ajustada de 0 a 100 con hasta 4 decimales; sin ella se usa la tasa de compra del producto | `19` | Formulario (solo usuarios autorizados) |
+| `tax_percentage` | decimal (texto o número) | Sí; no admite `null` | Tasa de impuesto de compra de la línea, de 0 a 100 con hasta 4 decimales (`0` es válido); sin el campo → `422 REQUIRED`; con `null` → `422 PURCHASE_TAX_REQUIRED` | `19` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 | `version` | integer ≥ 1 | No | Versión vigente de la compra; si no coincide → `409` | `1` | `version` de la [API 4](#4-crear-la-compra-en-borrador) o de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) (devuelven la compra; errores en sus secciones) |
 
 ### Respuesta exitosa
@@ -790,7 +795,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -820,7 +825,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "45600.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "240000.00",
       "total": "285600.00",
@@ -840,21 +845,20 @@ curl -X POST \
 | `version` | integer | Nueva versión; enviarla (opcional) en la siguiente escritura |
 | `lines[].id` | UUID | `detail_id` de la nueva línea (la de mayor `line_number`) |
 | `subtotal`, `tax_total`, `total` | string | Totales de la cabecera recalculados |
-| `lines[].warnings` | array de string | Avisos que bloquearán la confirmación (`PURCHASE_TAX_NOT_CONFIGURED`, `PRICING_POLICY_NOT_CONFIGURED`) |
+| `lines[].warnings` | array de string | Avisos que bloquearán la confirmación (`PRICING_POLICY_NOT_CONFIGURED`; `PURCHASE_TAX_NOT_CONFIGURED` solo en líneas antiguas sin tasa) |
 
 ### Posibles errores
 
 | HTTP | Código | Motivo | Qué debe hacer el frontend |
 |---|---|---|---|
 | `403` | `PURCHASE.BRANCH_ACCESS_DENIED` | La sucursal de la compra o la empresa están inactivas | Pedir al administrador que reactive la sucursal |
-| `403` | `PURCHASE.FORBIDDEN` | Se envió `tax_percentage` sin `purchase_line_taxes:override` | Quitar la tasa o pedir el permiso |
 | `404` | `PURCHASE.NOT_FOUND` | La compra no existe en la empresa o el usuario no es miembro | Volver a la lista ([API 12](#12-listar-compras)) |
 | `409` | `PURCHASE.INVALID_STATUS` | La compra ya no está en `DRAFT` (extensión `status`) | Recargar la compra; ya no admite cambios |
 | `409` | `PURCHASE.VERSION_CONFLICT` | `version` enviada no coincide | Volver a consultar ([API 8](#8-consultar-la-compra-con-impuestos-y-totales)) y reintentar |
 | `409` | `PURCHASE.OPERATION_IN_PROGRESS` | Hay una operación en curso (extensión `operation_id`) | Esperar y consultar la [API 11](#11-consultar-el-estado-de-las-operaciones) |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | La presentación ya está en otra línea | Modificar la línea existente ([API 6](#6-modificar-una-línea)) |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Producto, presentación o producto de proveedor no aptos (`errors[].code` como en la [API 4](#4-crear-la-compra-en-borrador)) | Elegir otra presentación |
-| `422` | `PURCHASE.VALIDATION_ERROR` | Formato, importe, referencia inexistente o `LINES_LIMIT_EXCEEDED` | Corregir según `errors[]` |
+| `422` | `PURCHASE.VALIDATION_ERROR` | Formato, importe, referencia inexistente o `LINES_LIMIT_EXCEEDED`; falta `tax_percentage` (`REQUIRED`) o viene en `null` (`PURCHASE_TAX_REQUIRED`, «Indique la tasa de impuesto de compra de la línea, de 0 a 100 (0 es válido).») | Corregir según `errors[]` |
 
 Ejemplo de `409` por presentación repetida:
 
@@ -884,13 +888,13 @@ Ejemplo de `409` por presentación repetida:
 
 **Método:** `PUT`
 **URL:** `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`
-**Permiso requerido:** `perm:purchase:purchase_details:update`; además `perm:purchase:purchase_line_taxes:override` si se envía `tax_percentage`
+**Permiso requerido:** `perm:purchase:purchase_details:update`
 
 ### ¿Qué hace esta API?
 
 Modifica una línea de una compra en `DRAFT` de forma **parcial**: el cuerpo lleva solo los campos que cambian (los ausentes conservan su valor; un cuerpo vacío o solo con `version` responde `422`). Devuelve la compra completa con los totales recalculados. Conserva el `line_number`.
 
-Efectos verificados en el código: mismas comprobaciones que la [API 5](#5-agregar-una-línea) (acceso a la sucursal, operación en curso, `DRAFT`, versión si se envía, importes, referencias y presentación no repetida en **otras** líneas, sobre la línea combinada). Si `detail_id` no pertenece a la compra responde `404`. Recalcula impuesto, totales, cantidad base y costo por unidad base con la tasa **actual** del producto (salvo que la línea tenga o reciba una tasa ajustada en `tax_percentage`), incrementa `version` y registra `UPDATE_PURCHASE_DETAIL` en Audit con los valores anteriores y nuevos. Volver a guardar una línea es la forma de resolver `PURCHASE_TAX_CHANGED` al confirmar.
+Efectos verificados en el código: mismas comprobaciones que la [API 5](#5-agregar-una-línea) (acceso a la sucursal, operación en curso, `DRAFT`, versión si se envía, importes, referencias y presentación no repetida en **otras** líneas, sobre la línea combinada). Si `detail_id` no pertenece a la compra responde `404`. Recalcula impuesto, totales, cantidad base y costo por unidad base con la tasa de la línea (la enviada en `tax_percentage` o, si se omite, la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla: `422 PURCHASE_TAX_REQUIRED`), incrementa `version` y registra `UPDATE_PURCHASE_DETAIL` en Audit con los valores anteriores y nuevos. Volver a guardar una línea es la forma de resolver `PURCHASE_TAX_CHANGED` al confirmar.
 
 Antes necesita: el `detail_id` (`lines[].id`) y, opcionalmente, la `version` vigente ([API 8](#8-consultar-la-compra-con-impuestos-y-totales)) para detectar cambios simultáneos.
 
@@ -950,7 +954,7 @@ curl -X PUT \
 | `quantity` | decimal (texto o número) | No; no admite `null` | Nueva cantidad; > 0, hasta 4 decimales | `6` | Formulario |
 | `unit_cost` | decimal (texto o número) | No; no admite `null` | Costo por presentación sin impuesto; > 0, hasta 4 decimales | `48000` | Formulario |
 | `discount_amount` | decimal (texto o número) | No; no admite `null` | Descuento; ≥ 0, hasta 2 decimales, menor que el subtotal | `0` | Formulario |
-| `tax_percentage` | decimal (texto o número) \| null | No; exige `perm:purchase:purchase_line_taxes:override` | Tasa ajustada; si se omite, conserva la tasa ajustada que tuviera (o usa la tasa actual del producto si no tenía) | `19` | Formulario (solo usuarios autorizados) |
+| `tax_percentage` | decimal (texto o número) | No (se conserva si se omite; no admite `null`) | Tasa de impuesto de compra de la línea, de 0 a 100 con hasta 4 decimales (`0` es válido); `null` → `422 INVALID_FORMAT` («Estos campos no admiten null: tax_percentage.»); obligatoria si la línea es de un borrador anterior y quedó sin tasa (`422 PURCHASE_TAX_REQUIRED`) | `19` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 | `version` | integer ≥ 1 | No | Versión vigente de la compra; si no coincide → `409` | `2` | `version` de la respuesta de la [API 5](#5-agregar-una-línea) o de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) |
 
 ### Respuesta exitosa
@@ -1019,7 +1023,7 @@ curl -X PUT \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -1049,7 +1053,7 @@ curl -X PUT \
       "discount_amount": "0.00",
       "tax_amount": "54720.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "288000.00",
       "total": "342720.00",
@@ -1067,7 +1071,7 @@ curl -X PUT \
 | Campo | Tipo | Significado para el frontend |
 |---|---|---|
 | `version` | integer | Nueva versión |
-| `lines[].tax_percentage`, `tax_percentage_source` | string, string | `PRODUCT_DEFAULT` si se usó la tasa del producto, `LINE_OVERRIDE` si se envió `tax_percentage` |
+| `lines[].tax_percentage`, `tax_percentage_source` | string, string | Tasa de la línea; al guardar la línea su origen queda siempre en `LINE_OVERRIDE` (también en una línea antigua que tenía `PRODUCT_DEFAULT`) |
 | `subtotal`, `tax_total`, `total` | string | Totales recalculados |
 
 ### Posibles errores
@@ -1075,14 +1079,13 @@ curl -X PUT \
 | HTTP | Código | Motivo | Qué debe hacer el frontend |
 |---|---|---|---|
 | `403` | `PURCHASE.BRANCH_ACCESS_DENIED` | La sucursal de la compra o la empresa están inactivas | Pedir al administrador que reactive la sucursal |
-| `403` | `PURCHASE.FORBIDDEN` | Se envió `tax_percentage` sin `purchase_line_taxes:override` | Quitar la tasa o pedir el permiso |
 | `404` | `PURCHASE.NOT_FOUND` | La compra o la línea no existen | Recargar la compra |
 | `409` | `PURCHASE.INVALID_STATUS` | La compra no está en `DRAFT` | Recargar; ya no admite cambios |
 | `409` | `PURCHASE.VERSION_CONFLICT` | `version` enviada desactualizada | Volver a consultar y reintentar |
 | `409` | `PURCHASE.OPERATION_IN_PROGRESS` | Operación en curso | Consultar la [API 11](#11-consultar-el-estado-de-las-operaciones) |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | La nueva presentación ya está en otra línea | Elegir otra o unir las líneas |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Referencia no apta | Elegir otra referencia |
-| `422` | `PURCHASE.VALIDATION_ERROR` | Formato, importe o referencia inexistente; cuerpo vacío o solo con `version`; `null` en un campo obligatorio | Corregir según `errors[]` |
+| `422` | `PURCHASE.VALIDATION_ERROR` | Formato, importe o referencia inexistente; cuerpo vacío o solo con `version`; `null` en un campo obligatorio (incluido `tax_percentage`); `PURCHASE_TAX_REQUIRED` si la línea de un borrador anterior quedó sin tasa y no se envía | Corregir según `errors[]` |
 
 Ejemplo de `409` por versión desactualizada:
 
@@ -1214,7 +1217,7 @@ No lleva cuerpo. La versión, opcional, se envía en la consulta (`?version=`); 
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -1272,7 +1275,7 @@ Ejemplo de `409` por estado no permitido. Verificado en el código: la extensió
 
 Devuelve una compra con su cabecera, sus totales y **todas** sus líneas con impuesto, cantidad base y costo por unidad base. Es la consulta que se usa para revisar el borrador antes de confirmar, para obtener la `version` vigente (opcional en las escrituras, útil para detectar cambios simultáneos) y para ver el resultado de una confirmación, recepción o anulación.
 
-Efectos verificados en el código: solo lectura. Exige membresía en la empresa (no asignación a la sucursal): una empresa inactiva también se puede consultar. Una compra de otra empresa responde `404`. En esta consulta `lines[].warnings` solo puede traer `PURCHASE_TAX_NOT_CONFIGURED`; el aviso `PRICING_POLICY_NOT_CONFIGURED` solo aparece en las respuestas de las API 4, 5 y 6 (para comprobar la cobertura usar la [API 3](#3-verificar-la-cobertura-de-políticas-de-ganancia)).
+Efectos verificados en el código: solo lectura. Exige membresía en la empresa (no asignación a la sucursal): una empresa inactiva también se puede consultar. Una compra de otra empresa responde `404`. En esta consulta `lines[].warnings` solo puede traer `PURCHASE_TAX_NOT_CONFIGURED` (y solo en líneas de borradores anteriores que quedaron sin tasa); el aviso `PRICING_POLICY_NOT_CONFIGURED` solo aparece en las respuestas de las API 4, 5 y 6 (para comprobar la cobertura usar la [API 3](#3-verificar-la-cobertura-de-políticas-de-ganancia)).
 
 Antes necesita: el `purchase_id` ([API 4](#4-crear-la-compra-en-borrador) o [API 12](#12-listar-compras)).
 
@@ -1369,7 +1372,7 @@ No lleva cuerpo.
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -1433,7 +1436,7 @@ Ejemplo de `404`:
 
 Confirma una compra en `DRAFT`: le asigna el número de documento de la secuencia de compras y la deja `CONFIRMED` con `receipt_status` `PENDING`. **No mueve inventario**: la mercancía entra con la [API 10](#10-registrar-la-recepción-física-completa). Está clasificada como `HIGH_RISK` en la ficha del servicio.
 
-Efectos verificados en el código, en este orden: acceso a la sucursal (`403 BRANCH_ACCESS_DENIED`); validación de `Idempotency-Key` y repetición de una clave ya usada (devuelve el resultado anterior); operación en curso (`409 OPERATION_IN_PROGRESS`); estado `DRAFT` (`409 INVALID_STATUS`); `version`, si se envía (`409 VERSION_CONFLICT`); al menos una línea (`422 PURCHASE_WITHOUT_LINES`); presentaciones no repetidas; revalidación de todas las referencias (cabecera y líneas, `422` o `409 REFERENCES_NOT_ELIGIBLE`); impuestos (primero `409 PURCHASE_TAX_NOT_CONFIGURED` si alguna línea no tiene tasa y luego `409 PURCHASE_TAX_CHANGED` si la tasa del producto cambió desde que se guardó la línea); cobertura de políticas de ganancia (`409 PRICING_POLICY_NOT_CONFIGURED`); usuario operativo activo; secuencia (`409 SEQUENCE_NOT_CONFIGURED` o `SEQUENCE_EXHAUSTED`). Si todo pasa, en **una sola transacción** asigna `number`, `sequence_value` y `purchase_sequence_id` (se usa la secuencia de la sucursal y, si no hay, la de la empresa), cambia el estado a `CONFIRMED`, incrementa `version`, registra la operación `CONFIRM` como `SUCCEEDED` y registra `CONFIRM_PURCHASE` en Audit. Un rechazo no consume número ni deja la clave usada: se puede corregir y repetir con la misma clave.
+Efectos verificados en el código, en este orden: acceso a la sucursal (`403 BRANCH_ACCESS_DENIED`); validación de `Idempotency-Key` y repetición de una clave ya usada (devuelve el resultado anterior); operación en curso (`409 OPERATION_IN_PROGRESS`); estado `DRAFT` (`409 INVALID_STATUS`); `version`, si se envía (`409 VERSION_CONFLICT`); al menos una línea (`422 PURCHASE_WITHOUT_LINES`); presentaciones no repetidas; revalidación de todas las referencias (cabecera y líneas, `422` o `409 REFERENCES_NOT_ELIGIBLE`); impuestos (primero `409 PURCHASE_TAX_NOT_CONFIGURED` si alguna línea no tiene tasa y luego `409 PURCHASE_TAX_CHANGED` si la tasa del producto cambió desde que se guardó una línea con origen `PRODUCT_DEFAULT`; ambos solo pueden ocurrir con borradores anteriores a la tasa obligatoria por línea); cobertura de políticas de ganancia (`409 PRICING_POLICY_NOT_CONFIGURED`); usuario operativo activo; secuencia (`409 SEQUENCE_NOT_CONFIGURED` o `SEQUENCE_EXHAUSTED`). Si todo pasa, en **una sola transacción** asigna `number`, `sequence_value` y `purchase_sequence_id` (se usa la secuencia de la sucursal y, si no hay, la de la empresa), cambia el estado a `CONFIRMED`, incrementa `version`, registra la operación `CONFIRM` como `SUCCEEDED` y registra `CONFIRM_PURCHASE` en Audit. Un rechazo no consume número ni deja la clave usada: se puede corregir y repetir con la misma clave.
 
 Antes necesita: opcionalmente la `version` vigente ([API 8](#8-consultar-la-compra-con-impuestos-y-totales)), una secuencia de compras activa ([API 19 de Administración empresarial](administracion-empresarial.md#19-crear-una-secuencia-de-numeración)), tasa de impuesto en cada línea y política de ganancia en cada presentación ([API 3](#3-verificar-la-cobertura-de-políticas-de-ganancia)).
 
@@ -1548,7 +1551,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -1583,8 +1586,8 @@ curl -X POST \
 | `409` | `PURCHASE.IDEMPOTENCY_KEY_CONFLICT` | La clave ya se usó para otra compra, otra acción u otro usuario | Generar una clave nueva |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | Dos líneas con la misma presentación | Unir las líneas |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Una referencia dejó de ser apta desde que se guardó el borrador | Corregir la cabecera o la línea indicada |
-| `409` | `PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Líneas sin tasa de impuesto (`errors[]` con `line_number` y `company_product_id`) | Configurar la tasa del producto en [Productos y precios](productos-y-precios.md) o ajustar la tasa de la línea ([API 6](#6-modificar-una-línea)) |
-| `409` | `PURCHASE.PURCHASE_TAX_CHANGED` | La tasa del producto cambió (`errors[]` con `saved` y `current`) | Volver a guardar la línea ([API 6](#6-modificar-una-línea)) o ajustar su tasa |
+| `409` | `PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` | Solo en borradores anteriores a la tasa obligatoria: líneas que quedaron sin tasa de impuesto (`errors[]` con `line_number` y `company_product_id`) | Guardar la línea con `tax_percentage` ([API 6](#6-modificar-una-línea)) |
+| `409` | `PURCHASE.PURCHASE_TAX_CHANGED` | Solo en líneas antiguas con origen `PRODUCT_DEFAULT`: la tasa del producto cambió (`errors[]` con `saved` y `current`); no ocurre con líneas nuevas | Volver a guardar la línea con `tax_percentage` ([API 6](#6-modificar-una-línea)) |
 | `409` | `PURCHASE.PRICING_POLICY_NOT_CONFIGURED` | Presentaciones sin política de ganancia (`errors[]` con `line_number` y `company_product_presentation_id`) | Configurar la política en [Productos y precios](productos-y-precios.md) |
 | `409` | `PURCHASE.SEQUENCE_NOT_CONFIGURED` | No hay secuencia de compras activa | Crearla ([API 19 de Administración empresarial](administracion-empresarial.md#19-crear-una-secuencia-de-numeración)) |
 | `409` | `PURCHASE.SEQUENCE_EXHAUSTED` | La secuencia llegó a su máximo (`period_key`) | Crear o ampliar la secuencia |
@@ -1592,7 +1595,7 @@ curl -X POST \
 | `422` | `PURCHASE.VALIDATION_ERROR` | Falta `Idempotency-Key` (`IDEMPOTENCY_KEY_REQUIRED`), su formato es inválido, `version` no es un entero ≥ 1 o una referencia ya no existe | Corregir según `errors[]` |
 | `503` | `PURCHASE.DEPENDENCY_UNAVAILABLE` | Un servicio de referencia no responde (`dependency`) | Reintentar con la **misma** clave |
 
-Ejemplo de `409` por línea sin tasa de impuesto:
+Ejemplo de `409` por línea sin tasa de impuesto (solo un borrador anterior a la tasa obligatoria por línea puede llegar a este caso):
 
 ```json
 {
@@ -1796,7 +1799,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",
@@ -2253,7 +2256,7 @@ curl -X POST \
       "discount_amount": "0.00",
       "tax_amount": "95000.00",
       "tax_percentage": "19.0000",
-      "tax_percentage_source": "PRODUCT_DEFAULT",
+      "tax_percentage_source": "LINE_OVERRIDE",
       "warnings": [],
       "subtotal": "500000.00",
       "total": "595000.00",

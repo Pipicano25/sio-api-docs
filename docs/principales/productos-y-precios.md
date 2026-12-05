@@ -47,7 +47,7 @@ Ventas, Compras e Inventario trabajan **siempre** con la capa de empresa (`compa
 
 Operaciones relacionadas que no se consideran principales (ver las fichas): modificar, inactivar o reactivar productos, presentaciones e identificadores globales (PC 54, 57, 58, 70–72, 75–77); consultar marcas, categorías y tipos de empaque (PC 16, 30, 10, citados donde se usan); atributos, grupos y archivos del producto (PC 63–65, 78–102; spec 024: las imágenes pasan a las rutas por presentación); la búsqueda progresiva y las consultas por lotes de productos y presentaciones de la empresa (CR 5, 6, 28, 29); modificar, inactivar o reactivar productos y presentaciones de la empresa (CR 8–10, 31–33); el impuesto de compra por lotes (CR 12); consultar, inactivar o reactivar una lista o un precio (CR 48, 50, 51, 54, 57, 58); la resolución del precio que usa Sales internamente (CR 59); consultar, renombrar e inactivar una política y su historial (CR 63–66, 70); el detalle y la resolución administrativa de una actualización automática (CR 73, 74). La solicitud de actualización automática (CR 71) es exclusiva de la cuenta técnica de Purchase.
 
-Orden habitual para dejar un producto listo para vender: [API 1](#1-buscar-productos-globales) (¿ya existe en el catálogo?) → si no existe, [API 2](#2-consultar-las-unidades-de-medida), [API 3](#3-crear-un-producto-global), [API 4](#4-asignar-una-categoría-al-producto-global), [API 6](#6-crear-una-presentación-global) y [API 7](#7-registrar-un-código-de-barras-del-producto-global) → [API 8](#8-adoptar-un-producto-global-en-la-empresa) (adoptar el producto) → [API 5](#5-consultar-las-presentaciones-globales-de-un-producto) y [API 11](#11-adoptar-una-presentación-en-la-empresa) (adoptar sus presentaciones) → [API 13](#13-configurar-el-impuesto-de-compra-del-producto) (impuesto de compra) → [API 14](#14-crear-una-lista-de-precios) (lista) → [API 17](#17-registrar-un-precio-de-venta) (precio manual) y [API 21](#21-crear-una-política-de-ganancia) (política de ganancia, exigida por Compras).
+Orden habitual para dejar un producto listo para vender: [API 1](#1-buscar-productos-globales) (¿ya existe en el catálogo?) → si no existe, [API 2](#2-consultar-las-unidades-de-medida), [API 3](#3-crear-un-producto-global), [API 4](#4-asignar-una-categoría-al-producto-global), [API 6](#6-crear-una-presentación-global) y [API 7](#7-registrar-un-código-de-barras-del-producto-global) → [API 8](#8-adoptar-un-producto-global-en-la-empresa) (adoptar el producto) → [API 5](#5-consultar-las-presentaciones-globales-de-un-producto) y [API 11](#11-adoptar-una-presentación-en-la-empresa) (adoptar sus presentaciones) → [API 13](#13-configurar-el-impuesto-de-compra-del-producto) (impuesto de compra, opcional: sirve para prellenar la tasa de las líneas de compra) → [API 14](#14-crear-una-lista-de-precios) (lista) → [API 17](#17-registrar-un-precio-de-venta) (precio manual) y [API 21](#21-crear-una-política-de-ganancia) (política de ganancia, exigida por Compras).
 
 Convenciones de todo el módulo:
 
@@ -70,7 +70,7 @@ Reglas de precios verificadas en el código:
 - **Un precio** pertenece a una lista, un producto y una presentación de la empresa, con `unit_price` y vigencia `[valid_from, valid_to)`. En la misma lista, producto y presentación los periodos de precios `ACTIVE` **no pueden cruzarse** (`409 PRICE_PERIOD_OVERLAP`). Un precio cuyo `valid_from` ya llegó está **en vigencia**: no se reescribe su valor; se cambia con la [API 19](#19-cambiar-un-precio-vigente) o se cierra con la [API 20](#20-corregir-un-precio-futuro-o-cerrar-uno-vigente).
 - **Precios manuales y automáticos.** Un precio registrado a mano tiene `origin: null`; uno creado por una política tras una recepción de compra tiene `origin: "AUTOMATIC"` y `automatic_application_id`. El automático cierra el precio vigente (`closure_reason`) y cancela los futuros de esa lista y presentación; un precio cerrado o cancelado así no vuelve a regir (`409 PRICE_CLOSED_BY_AUTOMATIC_UPDATE` al modificarlo o reactivarlo).
 - **Políticas de ganancia.** Una política pertenece a una lista `ACTIVE`, tiene un `markup_percentage` (0 a 1000 %, `0` es válido) y un conjunto de presentaciones vendibles; en cada instante una presentación pertenece **a lo sumo a una política de la misma lista** (`409 PRESENTATION_ALREADY_IN_POLICY`). Ninguna operación de políticas modifica precios: los cambios rigen desde la siguiente recepción de compra. El precio automático lo calcula un proceso asíncrono de Commercial Relationship al **recibir** la compra; su resultado se consulta en la [API 27](#27-consultar-las-actualizaciones-automáticas-de-precio).
-- **Compras exige impuesto y política.** Al confirmar una compra, Purchase exige que cada línea tenga tasa de impuesto (la del producto, [API 13](#13-configurar-el-impuesto-de-compra-del-producto), o la propia de la línea; si no, `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED`) y que cada presentación tenga política en una lista activa y vigente de la moneda de la compra, aunque el porcentaje sea `0` (si no, `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED`); ver [Compras](compras.md).
+- **Compras exige impuesto y política.** Purchase exige que cada línea de compra traiga su propia tasa de impuesto (`tax_percentage`, obligatoria al crear la compra con líneas y al agregar una línea; si falta, `422 PURCHASE.VALIDATION_ERROR` con `REQUIRED` o `PURCHASE_TAX_REQUIRED`); la tasa del producto ([API 13](#13-configurar-el-impuesto-de-compra-del-producto)) ya no se usa para calcular la compra, solo puede servir para prellenar la de la línea. Al confirmar exige además que cada presentación tenga política en una lista activa y vigente de la moneda de la compra, aunque el porcentaje sea `0` (si no, `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED`); ver [Compras](compras.md).
 - **Ventas usa la lista que elige el vendedor.** La interfaz muestra los precios vigentes de la presentación ([API 18](#18-consultar-los-precios-vigentes)) ordenados **de mayor a menor**, el vendedor elige uno y la línea de venta envía su `price_list_id` **explícito**; Sales resuelve y congela el precio en Commercial Relationship. El frontend nunca envía `unit_price` en la venta ([Ventas](ventas.md)).
 
 ---
@@ -967,7 +967,7 @@ curl -X POST \
 |---|---|---|
 | `id` | UUID | El nuevo [company_product_id](../parametros/company-product-id.md) que se envía en la [API 11](#11-adoptar-una-presentación-en-la-empresa), en los precios y en las líneas de venta y compra |
 | `currency_code` | string | Moneda ya normalizada a mayúsculas |
-| `purchase_tax_percentage` | string \| null | `null` al adoptar: el impuesto de compra está **sin configurar** hasta la [API 13](#13-configurar-el-impuesto-de-compra-del-producto) |
+| `purchase_tax_percentage` | string \| null | `null` al adoptar: el impuesto de compra del producto está **sin configurar** hasta la [API 13](#13-configurar-el-impuesto-de-compra-del-producto); Compras no lo usa para calcular (cada línea trae su tasa) |
 | `status`, `version` | — | `ACTIVE` y `1` al crear |
 
 ### Posibles errores
@@ -1098,7 +1098,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].global_product_id` | UUID | Producto global de origen; con él se consultan sus presentaciones globales en la [API 5](#5-consultar-las-presentaciones-globales-de-un-producto) |
 | `items[].internal_code`, `display_name`, `short_name` | string | Textos para el buscador de productos |
 | `items[].is_purchasable`, `is_sellable` | boolean | Si el producto puede usarse en compras o ventas |
-| `items[].purchase_tax_percentage` | string \| null | Tasa de impuesto de compra con 4 decimales; `null` si está sin configurar |
+| `items[].purchase_tax_percentage` | string \| null | Tasa de impuesto de compra del producto con 4 decimales; `null` si está sin configurar. Puede servir para prellenar la tasa de una línea de compra |
 | `items[].version` | integer | Valor que puede enviarse (opcional) en la [API 13](#13-configurar-el-impuesto-de-compra-del-producto) |
 | `page`, `page_size`, `total_records`, `total_pages` | integer | Paginación; `items` vacío cuando no hay coincidencias (no es error) |
 
@@ -1177,7 +1177,7 @@ curl -X GET \
 |---|---|---|
 | `status` | `ACTIVE` \| `INACTIVE` | Un producto `INACTIVE` se consulta pero no admite nuevas presentaciones ni precios |
 | `version` | integer | Valor que puede enviarse (opcional) en la [API 13](#13-configurar-el-impuesto-de-compra-del-producto) |
-| `purchase_tax_percentage` | string \| null | `null` indica impuesto sin configurar; Compras no confirmará líneas de este producto sin tasa |
+| `purchase_tax_percentage` | string \| null | `null` indica impuesto sin configurar; Compras no lo usa para calcular (cada línea de compra trae su tasa obligatoria), pero puede servir para prellenarla |
 
 ### Posibles errores
 
@@ -1439,7 +1439,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 
 ### ¿Qué hace esta API?
 
-Fija la tasa de impuesto de compra del producto (por ejemplo IVA 19 %, 5 % o 0 %). Compras la toma para cada línea del producto salvo que la línea envíe su propia tasa; sin tasa configurada ni tasa en la línea, la compra no se confirma (`409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED`, ver [Compras](compras.md)).
+Fija la tasa de impuesto de compra del producto (por ejemplo IVA 19 %, 5 % o 0 %) como dato del producto. Compras **ya no la usa para calcular**: cada línea de compra trae su propia `tax_percentage` obligatoria (la de la factura del proveedor; ver [Compras](compras.md)). Esta tasa puede servir al frontend para prellenar la de la línea, y si la línea envía una tasa distinta Purchase audita `OVERRIDE_PURCHASE_LINE_TAX`.
 
 Reglas verificadas en el código: la tasa va de 0 a 100 con hasta 4 decimales y **no se redondea** (se rechaza); `0` es una tasa válida y distinta de «sin configurar»; una tasa configurada no puede volver a `null` (`422 PURCHASE_TAX_REQUIRED`); si la tasa enviada es igual a la vigente no escribe ni incrementa `version`. Registra `UPDATE_COMPANY_PRODUCT_PURCHASE_TAX` sobre la entidad `CompanyProduct` en Audit. Para configurar hasta 100 productos en una sola operación (todo o nada) existe CR 12.
 
@@ -3175,7 +3175,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 
 ## Dependencias con otros módulos
 
-- [Compras](compras.md) necesita productos y presentaciones comprables, la tasa de impuesto de compra de cada producto ([API 13](#13-configurar-el-impuesto-de-compra-del-producto)) y política de ganancia para cada presentación comprada ([API 21](#21-crear-una-política-de-ganancia), comprobable con la [API 26](#26-verificar-la-cobertura-de-políticas)); sin ellas la confirmación responde `409 PURCHASE.PURCHASE_TAX_NOT_CONFIGURED` o `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED`. Sus recepciones disparan los precios automáticos ([API 27](#27-consultar-las-actualizaciones-automáticas-de-precio)).
+- [Compras](compras.md) necesita productos y presentaciones comprables y política de ganancia para cada presentación comprada ([API 21](#21-crear-una-política-de-ganancia), comprobable con la [API 26](#26-verificar-la-cobertura-de-políticas)); sin ella la confirmación responde `409 PURCHASE.PRICING_POLICY_NOT_CONFIGURED`. La tasa de impuesto la trae cada línea de compra; la del producto ([API 13](#13-configurar-el-impuesto-de-compra-del-producto)) solo sirve para prellenarla. Sus recepciones disparan los precios automáticos ([API 27](#27-consultar-las-actualizaciones-automáticas-de-precio)).
 - [Ventas](ventas.md) necesita presentaciones vendibles con precio vigente en al menos una lista vigente. La interfaz lista los precios con la [API 18](#18-consultar-los-precios-vigentes) ordenados de mayor a menor, el vendedor elige uno y la línea envía su `price_list_id` explícito; nunca `unit_price`.
 - [Inventario](inventario.md): Product Inventory Query muestra los productos de la empresa con el precio de la lista indicada o de la predeterminada, junto con las existencias; Inventory controla existencias solo de productos con `inventory_control_enabled: true` y lotes y vencimientos según las banderas de la [API 8](#8-adoptar-un-producto-global-en-la-empresa).
 - [Gestión de proveedores](gestion-de-proveedores.md): los productos de proveedor se asocian a los productos y presentaciones de la empresa creados aquí.
