@@ -112,45 +112,59 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
 
 ### `PurchaseResponse`
 
+Cada `*_id` lleva **justo debajo** su significado (2026-12-07): el JSON trae todo lo necesario para mostrar la compra sin
+consultar otros servicios. Los nombres de empresa, sucursal, usuarios y operación pendiente se leen en lote al responder;
+si Operational Context o Party Identity no responden quedan en `null` y la compra igual se devuelve.
+
 | Campo | Tipo | Significado |
 |---|---|---|
 | `id` | UUID | `purchase_id` |
-| `company_id`, `branch_id` | UUID | Empresa y sucursal receptora |
-| `company_supplier_id` | UUID | [Proveedor](../parametros/supplier-id.md) |
-| `supplier_payment_condition_id`, `payment_condition_code_snapshot`, `payment_terms_days_snapshot`, `due_date` | — | Condición de pago (solo contado en el MVP: código `CASH`, 0 días) y vencimiento |
-| `payment_method_id`, `payment_method_code_snapshot`, `payment_method_name_snapshot` | — | [Método de pago](../parametros/payment-method-id.md) declarado |
-| `purchase_sequence_id`, `number`, `sequence_value` | — | Numeración; `null` hasta confirmar |
+| `company_id` → `company_name` | UUID, string \| null | Empresa y el nombre de su organización en Party Identity (comercial o, si no tiene, razón social) |
+| `branch_id` → `branch_code`, `branch_name` | UUID, string \| null | Sucursal receptora, con su código y nombre en Operational Context |
+| `company_supplier_id` → `supplier_name_snapshot`, `supplier_identification_snapshot` | UUID, string | [Proveedor](../parametros/supplier-id.md) y sus datos congelados en la compra |
+| `supplier_payment_condition_id` → `payment_condition_code_snapshot`, `payment_terms_days_snapshot`; `due_date` | — | Condición de pago (solo contado en el MVP: código `CASH`, 0 días) y vencimiento |
+| `payment_method_id` → `payment_method_code_snapshot`, `payment_method_name_snapshot` | — | [Método de pago](../parametros/payment-method-id.md) declarado |
+| `purchase_sequence_id` → `number`, `sequence_value` | — | Numeración; `null` hasta confirmar |
 | `status` | `DRAFT` \| `CONFIRMED` \| `CANCELLED` | Estado |
 | `operation_date` | date | Fecha de negocio (la envía el comprador) |
 | `promised_delivery_at` | date-time \| null | Entrega prometida |
 | `supplier_document_number` | string \| null | Número de factura o documento del proveedor |
-| `supplier_name_snapshot`, `supplier_identification_snapshot` | string | Datos del proveedor congelados |
 | `currency_code` | string | Moneda |
 | `observations` | string \| null | ≤ 2000 |
 | `subtotal`, `discount_total`, `tax_total`, `total` | string | Totales |
-| `inventory_operation_id` | UUID \| null | Entrada aplicada en Inventory (tras la recepción) |
+| `inventory_operation_id` → `inventory_operation_description` | UUID \| null, string \| null | Entrada aplicada en Inventory (tras la recepción) y el texto fijo `Entrada al inventario por la recepción de la compra`; ambos `null` sin recepción |
 | `receipt_status` | `PENDING` \| `RECEIVED` \| null | Estado de recepción; `null` en borrador |
-| `received_at`, `received_by_user_id` | — | Datos de la recepción |
-| `created_by_user_id` | UUID | `application_user_id` del comprador |
-| `cancelled_by_user_id`, `cancelled_at`, `cancellation_reason` | — | Datos de anulación |
-| `pending_operation_id` | UUID \| null | Operación distribuida en curso |
+| `received_at`; `received_by_user_id` → `received_by_name` | — | Datos de la recepción y el nombre visible de quien recibió |
+| `created_by_user_id` → `created_by_name` | UUID, string \| null | `application_user_id` del comprador y su nombre visible |
+| `cancelled_by_user_id` → `cancelled_by_name`; `cancelled_at`, `cancellation_reason` | — | Datos de anulación y el nombre visible de quien anuló |
+| `pending_operation_id` → `pending_operation_type` | UUID \| null, `CONFIRM` \| `RECEIVE` \| `CANCEL` \| null | Operación distribuida en curso y su tipo |
 | `version`, `created_at`, `updated_at`, `created_by`, `updated_by` | — | Concurrencia y trazabilidad |
 | `lines` | array<`PurchaseDetailResponse`> \| null | En la consulta individual y en las respuestas de escritura |
+
+Los nombres visibles de usuarios salen de `contract.v1_application_users`; el código y nombre de la sucursal, de
+`contract.v1_branches`; la organización de la empresa, de `contract.v1_companies` y `contract.v1_organization_identities`.
 
 ### `PurchaseDetailResponse`
 
 | Campo | Tipo | Significado |
 |---|---|---|
-| `id`, `purchase_id`, `line_number` | — | Línea |
-| `company_product_id`, `company_product_presentation_id` | UUID | [Producto](../parametros/company-product-id.md) y [presentación](../parametros/company-product-presentation-id.md) |
-| `supplier_product_id` | UUID \| null | Producto del proveedor en Commercial Relationship (`supplier-products`), si se indicó |
-| `supplier_lead_time_snapshot_hours` | string \| null | Plazo de entrega del proveedor congelado |
-| `product_code_snapshot`, `product_name_snapshot`, `presentation_code_snapshot`, `presentation_name_snapshot`, `unit_code_snapshot`, `base_quantity_factor_snapshot` | — | Datos congelados |
+| `id` | UUID | Línea |
+| `purchase_id` → `purchase_number` | UUID, string \| null | Compra de la línea y su número oficial (`null` mientras es borrador) |
+| `line_number` | integer | Orden de la línea |
+| `company_product_id` → `product_code_snapshot`, `product_name_snapshot` | — | [Producto](../parametros/company-product-id.md) y sus datos congelados |
+| `company_product_presentation_id` → `presentation_code_snapshot`, `presentation_name_snapshot` | — | [Presentación](../parametros/company-product-presentation-id.md) y sus datos congelados |
+| `supplier_product_id` → `supplier_product_description`, `supplier_lead_time_snapshot_hours` | UUID \| null, string \| null | Producto del proveedor en Commercial Relationship (`supplier-products`), si se indicó; `Producto del proveedor para <producto> (<presentación>)` y su plazo de entrega congelado |
+| `base_quantity_factor_snapshot`, `unit_code_snapshot` | string | Factor y unidad base congelados |
 | `quantity`, `unit_cost`, `discount_amount`, `tax_amount`, `subtotal`, `total` | string | Importes de la línea |
 | `tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen: `LINE_OVERRIDE` en toda línea nueva; `PRODUCT_DEFAULT` o `null` solo en líneas guardadas antes de que la tasa fuera obligatoria |
 | `warnings` | array<string> | Avisos no bloqueantes de la línea (por ejemplo presentación sin política de ganancia) |
 | `base_quantity`, `inventory_unit_cost` | string | Cantidad y costo por unidad base enviados a Inventory |
 | `created_at`, `updated_at`, `created_by`, `updated_by` | — | Trazabilidad |
+
+### `PurchaseListItemResponse`
+
+Cada compra del listado con `include_lines=true`: todos los campos de `PurchaseResponse` (con el nombre de cada id),
+más `supplier_name` (igual a `supplier_name_snapshot`), `confirmed_at` (cuándo se confirmó; `null` si no) y `lines`.
 
 ## Operaciones
 
@@ -258,8 +272,13 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
 {
   "id": "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Ejemplo S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -274,8 +293,6 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": "FV-8891",
-  "supplier_name_snapshot": "Distribuidora Ejemplo S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": null,
   "subtotal": "500000.00",
@@ -283,14 +300,19 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
   "tax_total": "95000.00",
   "total": "595000.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": null,
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T16:10:00Z",
   "updated_at": "2026-10-19T16:10:00Z",
@@ -300,15 +322,17 @@ Respuesta `201` (`PurchaseResponse` con `lines`; valores ilustrativos):
     {
       "id": "5b6c7d8e-9f0a-4b1c-8d2e-3f4a5b6c7d8e",
       "purchase_id": "4a5b6c7d-8e9f-4a0b-9c1d-2e3f4a5b6c7d",
+      "purchase_number": null,
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "CJ100",
       "presentation_name_snapshot": "Caja x 100",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "100.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "10.0000",
@@ -373,6 +397,7 @@ Errores: `403 FORBIDDEN` / `BRANCH_ACCESS_DENIED` / `OPERATIONAL_ACCESS_DENIED`;
 | `company_supplier_id` | query | UUID | No | — | [company_supplier_id](../parametros/supplier-id.md) |
 | `operation_date_from`, `operation_date_to` | query | date | No | `to` ≥ `from` (`INVALID_DATE_RANGE`) | — |
 | `number` | query | string | No | 1–80 | `number` de una compra confirmada |
+| `include_lines` | query | boolean | No | Por defecto `false`; con `true` cada compra sale **completa** (`PurchaseListItemResponse`): todos los campos de `GET /purchases/{purchase_id}` con el nombre de cada id y sus `lines`, más `supplier_name` y `confirmed_at` | — |
 
 Ejemplo de solicitud (sin cuerpo):
 
@@ -383,7 +408,7 @@ curl -sS 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-4
 
 Una fila por documento del proveedor: por cada `supplier_document_number`, sin importar el proveedor, sale solo la compra creada más recientemente entre las que cumplen los demás filtros; las compras sin documento salen cada una. `status` filtra por el estado de esa última compra. Todas las compras de un documento: ficha 25.
 
-Respuesta `200` (`PurchasePage`): `items[]` de `PurchaseSummaryResponse` (resumen: número, documento del proveedor, proveedor, estado, recepción, fecha, moneda, total, `created_by_user_id`, `created_by_name` y las fechas `created_at`, `confirmed_at`, `received_at` y `cancelled_at`), más la paginación. El detalle completo es la ficha 5. `created_by_name` se lee de `contract.v1_application_users` de Operational Context; si no responde queda en `null` y el listado igual se devuelve. Orden: `operation_date` descendente, `created_at` descendente e `id` (verificado en el repositorio).
+Respuesta `200` (`PurchasePage`): `items[]` de `PurchaseSummaryResponse` (resumen: número, documento del proveedor, proveedor, estado, recepción, fecha, moneda, total, `created_by_user_id`, `created_by_name` y las fechas `created_at`, `confirmed_at`, `received_at` y `cancelled_at`), más la paginación. El detalle completo es la ficha 5 o este mismo listado con `include_lines=true`. `created_by_name` se lee de `contract.v1_application_users` de Operational Context; si no responde queda en `null` y el listado igual se devuelve. Orden: `operation_date` descendente, `created_at` descendente e `id` (verificado en el repositorio).
 
 Ejemplo de respuesta `200` (`PurchasePage`; valores ilustrativos):
 
@@ -415,6 +440,115 @@ Ejemplo de respuesta `200` (`PurchasePage`; valores ilustrativos):
 }
 ```
 
+Con `include_lines=true` la respuesta es `PurchaseFullPage`: cada compra sale completa (`PurchaseListItemResponse`), igual
+que en la ficha 5 (con el nombre debajo de cada id y sus líneas), más `supplier_name` y `confirmed_at`. Los nombres se
+leen en lote para toda la página: una lectura de usuarios, una por sucursal distinta y una por organización distinta.
+Sin el parámetro la respuesta no cambia.
+
+```bash
+curl -sS 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchases?page_size=20&include_lines=true' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Ejemplo de respuesta `200` con `include_lines=true` (`PurchaseFullPage`; valores ilustrativos):
+
+```json
+{
+  "items": [
+    {
+      "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "company_id": "550e8400-e29b-41d4-a716-446655440000",
+      "company_name": "Droguería DAO S.A.S.",
+      "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "branch_code": "PPAL",
+      "branch_name": "Sede Principal",
+      "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+      "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+      "supplier_identification_snapshot": "NIT 900123456-8",
+      "supplier_payment_condition_id": null,
+      "payment_condition_code_snapshot": "CASH",
+      "payment_terms_days_snapshot": 0,
+      "due_date": "2026-10-19",
+      "payment_method_id": "b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d05",
+      "payment_method_code_snapshot": "CASH",
+      "payment_method_name_snapshot": "Efectivo",
+      "purchase_sequence_id": "4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b",
+      "number": "C-000045",
+      "sequence_value": 45,
+      "status": "CONFIRMED",
+      "operation_date": "2026-10-19",
+      "promised_delivery_at": null,
+      "supplier_document_number": null,
+      "currency_code": "COP",
+      "observations": "Entrega en mostrador",
+      "subtotal": "1600.00",
+      "discount_total": "0.00",
+      "tax_total": "0.00",
+      "total": "1600.00",
+      "inventory_operation_id": null,
+      "inventory_operation_description": null,
+      "receipt_status": "PENDING",
+      "received_at": null,
+      "received_by_user_id": null,
+      "received_by_name": null,
+      "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "created_by_name": "Operario DAO",
+      "cancelled_by_user_id": null,
+      "cancelled_by_name": null,
+      "cancelled_at": null,
+      "cancellation_reason": null,
+      "pending_operation_id": null,
+      "pending_operation_type": null,
+      "version": 1,
+      "created_at": "2026-10-19T15:04:05Z",
+      "updated_at": "2026-10-19T15:04:05Z",
+      "created_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+      "updated_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+      "supplier_name": "Distribuidora Farma S.A.S.",
+      "confirmed_at": "2026-10-19T15:10:00Z",
+      "lines": [
+        {
+          "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
+          "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+          "purchase_number": "C-000045",
+          "line_number": 1,
+          "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
+          "product_code_snapshot": "PRD-0001",
+          "product_name_snapshot": "Acetaminofén 500 mg",
+          "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
+          "presentation_code_snapshot": "UN",
+          "presentation_name_snapshot": "Unidad",
+          "supplier_product_id": null,
+          "supplier_product_description": null,
+          "supplier_lead_time_snapshot_hours": null,
+          "base_quantity_factor_snapshot": "1.00000000",
+          "unit_code_snapshot": "UN",
+          "quantity": "2",
+          "unit_cost": "500.00",
+          "discount_amount": "0",
+          "tax_amount": "0",
+          "tax_percentage": "19",
+          "tax_percentage_source": "LINE_OVERRIDE",
+          "warnings": [],
+          "subtotal": "1600.00",
+          "total": "1600.00",
+          "base_quantity": "2.0000",
+          "inventory_unit_cost": "500.00",
+          "created_at": "2026-10-19T15:04:05Z",
+          "updated_at": "2026-10-19T15:04:05Z",
+          "created_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+          "updated_by": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c"
+        }
+      ]
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total_records": 1,
+  "total_pages": 1
+}
+```
+
 ### 5. `GET /companies/{company_id}/purchases/{purchase_id}`
 
 `READ`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}`; permiso `perm:purchase:purchases:read`.
@@ -433,8 +567,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -449,8 +588,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -458,14 +595,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": "PENDING",
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -475,15 +617,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": "C-000045",
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -551,8 +695,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -567,8 +716,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -576,14 +723,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": null,
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -593,15 +745,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": null,
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -667,8 +821,13 @@ Ejemplo de respuesta `201` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -683,8 +842,6 @@ Ejemplo de respuesta `201` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -692,14 +849,19 @@ Ejemplo de respuesta `201` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": null,
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -709,15 +871,17 @@ Ejemplo de respuesta `201` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": null,
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -759,15 +923,17 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
   {
     "id": "cb3f20d2-d67f-4944-8a4d-97bc9aa54f94",
     "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+    "purchase_number": "C-000045",
     "line_number": 1,
     "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-    "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-    "supplier_product_id": null,
-    "supplier_lead_time_snapshot_hours": null,
     "product_code_snapshot": "PRD-0001",
     "product_name_snapshot": "Acetaminofén 500 mg",
+    "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
     "presentation_code_snapshot": "UN",
     "presentation_name_snapshot": "Unidad",
+    "supplier_product_id": null,
+    "supplier_product_description": null,
+    "supplier_lead_time_snapshot_hours": null,
     "base_quantity_factor_snapshot": "1.00000000",
     "unit_code_snapshot": "UN",
     "quantity": "2",
@@ -817,8 +983,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "f9b730a5-216e-4723-882a-387c3ae071ef",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -833,8 +1004,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -842,14 +1011,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": null,
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -859,15 +1033,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": null,
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -908,8 +1084,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "f9b730a5-216e-4723-882a-387c3ae071ef",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -924,8 +1105,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -933,14 +1112,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": null,
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -950,15 +1134,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": null,
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -1012,8 +1198,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -1028,8 +1219,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -1037,14 +1226,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": "PENDING",
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -1054,15 +1248,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": "C-000045",
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -1123,8 +1319,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -1139,8 +1340,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -1148,14 +1347,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": "5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
+  "inventory_operation_description": "Entrada al inventario por la recepción de la compra",
   "receipt_status": "RECEIVED",
   "received_at": "2026-10-19T16:30:00Z",
   "received_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "received_by_name": "Operario DAO",
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": null,
+  "cancelled_by_name": null,
   "cancelled_at": null,
   "cancellation_reason": null,
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -1165,15 +1369,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": "C-000045",
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
@@ -1232,8 +1438,13 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 {
   "id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
   "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "company_name": "Droguería DAO S.A.S.",
   "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "PPAL",
+  "branch_name": "Sede Principal",
   "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
+  "supplier_identification_snapshot": "NIT 900123456-8",
   "supplier_payment_condition_id": null,
   "payment_condition_code_snapshot": "CASH",
   "payment_terms_days_snapshot": 0,
@@ -1248,8 +1459,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "operation_date": "2026-10-19",
   "promised_delivery_at": null,
   "supplier_document_number": null,
-  "supplier_name_snapshot": "Distribuidora Farma S.A.S.",
-  "supplier_identification_snapshot": "NIT 900123456-8",
   "currency_code": "COP",
   "observations": "Entrega en mostrador",
   "subtotal": "1600.00",
@@ -1257,14 +1466,19 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
   "tax_total": "0.00",
   "total": "1600.00",
   "inventory_operation_id": null,
+  "inventory_operation_description": null,
   "receipt_status": "PENDING",
   "received_at": null,
   "received_by_user_id": null,
+  "received_by_name": null,
   "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "created_by_name": "Operario DAO",
   "cancelled_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+  "cancelled_by_name": "Operario DAO",
   "cancelled_at": "2026-10-19T16:00:00Z",
   "cancellation_reason": "Solicitud del cliente",
   "pending_operation_id": null,
+  "pending_operation_type": null,
   "version": 1,
   "created_at": "2026-10-19T15:04:05Z",
   "updated_at": "2026-10-19T15:04:05Z",
@@ -1274,15 +1488,17 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
     {
       "id": "b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6",
       "purchase_id": "4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e",
+      "purchase_number": "C-000045",
       "line_number": 1,
       "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
-      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
-      "supplier_product_id": null,
-      "supplier_lead_time_snapshot_hours": null,
       "product_code_snapshot": "PRD-0001",
       "product_name_snapshot": "Acetaminofén 500 mg",
+      "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "presentation_code_snapshot": "UN",
       "presentation_name_snapshot": "Unidad",
+      "supplier_product_id": null,
+      "supplier_product_description": null,
+      "supplier_lead_time_snapshot_hours": null,
       "base_quantity_factor_snapshot": "1.00000000",
       "unit_code_snapshot": "UN",
       "quantity": "2",
