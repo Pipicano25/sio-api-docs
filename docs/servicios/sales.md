@@ -192,7 +192,7 @@ Cuerpo (`SaleCreateIn`; rechaza campos adicionales; recorta espacios):
 | `payment_method_id` | UUID | Sí | Método `ACTIVE` en Payment Reference | [payment_method_id](../parametros/payment-method-id.md) |
 | `observations` | string \| null | No | ≤ 2000 | — |
 | `lines[]` | array | No (puede crearse vacía) | Máx. 100 líneas (`LINES_LIMIT_EXCEEDED`) | — |
-| `lines[].company_product_id` | UUID | Sí | Producto `ACTIVE`, vendible, con control de inventario | [company_product_id](../parametros/company-product-id.md) |
+| `lines[].company_product_id` | UUID | No | Opcional desde 2026-12-06: si se omite, es el producto de la presentación (cada presentación es de un solo producto). Si se envía, debe ser el de la presentación (`422 PRESENTATION_OF_OTHER_PRODUCT`). Producto `ACTIVE`, vendible, con control de inventario | [company_product_id](../parametros/company-product-id.md) |
 | `lines[].company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y vendible del mismo producto | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
 | `lines[].price_list_id` | UUID \| null | No | Lista de precios de la empresa aplicable al cliente; sin ella, la predeterminada | Listas de precios en Commercial Relationship |
 | `lines[].quantity` | number \| string | Sí | > 0, hasta 4 decimales, < 10¹⁴ (`QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`) | — |
@@ -648,7 +648,7 @@ Ejemplo de respuesta `200` (`SaleResponse`; valores ilustrativos):
 | URL | `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales/{sale_id}/details` |
 | Permiso | `perm:sales:sale_details:create` |
 
-Cuerpo (`LineCreateIn`): los campos de `lines[]` de la operación 3 y `version` de la venta (≥ 1, opcional).
+Cuerpo (`LineCreateIn`): los campos de `lines[]` de la operación 3 y `version` de la venta (≥ 1, opcional). Basta la presentación: `company_product_id` es opcional y, si se omite, se toma de ella (2026-12-06).
 
 ```json
 {
@@ -809,7 +809,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/sales/{sale_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales/{sale_id}/details/{detail_id}`; permiso `perm:sales:sale_details:update`. `detail_id` es el `id` de la línea. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `discount_amount`, `tax_amount` (no admiten `null`), `price_list_id` y `version` (opcional); `unit_price` sigue rechazado. Cambia solo los campos enviados (producto, presentación, lista o cantidad) y vuelve a resolver el precio.
+`WRITE`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales/{sale_id}/details/{detail_id}`; permiso `perm:sales:sale_details:update`. `detail_id` es el `id` de la línea. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `discount_amount`, `tax_amount` (no admiten `null`), `price_list_id` y `version` (opcional); `unit_price` sigue rechazado. Cambia solo los campos enviados (producto, presentación, lista o cantidad) y vuelve a resolver el precio. Si se envía otra `company_product_presentation_id` sin `company_product_id`, el producto pasa a ser el de la nueva presentación (2026-12-06).
 
 Ejemplo de solicitud (valores ilustrativos):
 

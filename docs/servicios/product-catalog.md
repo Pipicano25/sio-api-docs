@@ -3051,6 +3051,7 @@ Parámetros:
 | `page` | query | integer | No | ≥ 1; por defecto `1` — Número de página solicitado. | — |
 | `page_size` | query | integer | No | ≥ 1; ≤ 100; por defecto `20` — Cantidad de registros por página. | — |
 | `expand` | query | string \| null | No | solo `detail` — Trae en cada producto su detalle completo. | — |
+| `view` | query | string | No | `full` (por defecto) o `summary` — Vista resumida para comprar ([ver abajo](#vista-resumida-del-listado-viewsummary)). | — |
 
 Esta operación no recibe cuerpo.
 
@@ -3107,6 +3108,66 @@ Códigos HTTP:
 | `403 PRODUCT_CATALOG.FORBIDDEN` | Sin el permiso indicado |
 | `422 PRODUCT_CATALOG.VALIDATION_ERROR` | Datos inválidos; `errors[]` indica el campo. Otros códigos `422`/`409` propios en las notas |
 | `503 PRODUCT_CATALOG.DEPENDENCY_UNAVAILABLE` | `dependency`: `database`, `party-identity` o almacenamiento |
+
+#### Vista resumida del listado (`view=summary`)
+
+Agregada el 2026-12-06. Con `view=summary` cada producto trae solo lo necesario para elegir qué comprar, con sus presentaciones dentro, sin necesidad de `expand`. Sin el parámetro, o con `view=full`, el listado es el de siempre. Acepta los mismos filtros y la misma paginación.
+
+| Campo | Significado |
+|---|---|
+| `id`, `canonical_name`, `status` | Producto global |
+| `eligible_for_adoption` | Si una empresa lo puede adoptar o comprar; `false` si está incompleto (por ejemplo, sin categoría) |
+| `presentations[].id` | El `global_product_presentation_id` que va en la línea de una compra |
+| `presentations[].code`, `name` | Presentación |
+| `presentations[].base_quantity` | Unidades base que trae |
+| `presentations[].is_base`, `status` | Si es la presentación base y su estado |
+| `presentations[].barcode` | Código de barras principal de la presentación; `null` si no tiene |
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-product-catalog-dev.onrender.com/api/v1/products?status=ACTIVE&view=summary&page_size=20' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Ejemplo de respuesta `200` (valores ilustrativos):
+
+```json
+{
+  "items": [
+    {
+      "id": "e6d7d0c7-a0be-4f4b-8bca-631867ff85c8",
+      "canonical_name": "Acetaminofén 500 mg tableta",
+      "status": "ACTIVE",
+      "eligible_for_adoption": true,
+      "presentations": [
+        {
+          "id": "c6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
+          "code": "UNIT",
+          "name": "Unidad",
+          "base_quantity": "1.00000000",
+          "is_base": true,
+          "status": "ACTIVE",
+          "barcode": null
+        },
+        {
+          "id": "d7d8e9f0-a1b2-4c3d-8e4f-5a6b7c8d9e05",
+          "code": "BOX-100",
+          "name": "Caja x 100",
+          "base_quantity": "100.00000000",
+          "is_base": false,
+          "status": "ACTIVE",
+          "barcode": "7701234567890"
+        }
+      ]
+    }
+  ],
+  "page": 1,
+  "page_size": 20,
+  "total_records": 1,
+  "total_pages": 1
+}
+```
 
 ### 50. `POST /products`
 

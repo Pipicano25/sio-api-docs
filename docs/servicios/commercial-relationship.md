@@ -168,8 +168,14 @@ curl -sS -X PUT 'https://sio-commercial-relationship-dev.onrender.com/api/v1/com
 | 83 | `POST` | `/companies/{company_id}/company-suppliers/ensure:undo` | Deshacer el proveedor asegurado de una compra fallida (Purchase) | `company_suppliers:ensure` + identidad técnica | `WRITE` | [Ver](#83-post-companiescompany_idcompany-suppliersensureundo) |
 | 84 | `POST` | `/companies/{company_id}/company-customers/ensure:undo` | Deshacer el cliente asegurado de una venta fallida (Sales) | `company_customers:ensure` + identidad técnica | `WRITE` | [Ver](#84-post-companiescompany_idcompany-customersensureundo) |
 | 85 | `POST` | `/companies/{company_id}/pricing-policies:ensure-all` | Poner todas las presentaciones disponibles de la empresa en una política de ganancia | `price_lists:create`, `pricing_policies:create`, `pricing_policies:update` | `WRITE` | [Ver](#85-post-companiescompany_idpricing-policiesensure-all) |
+| 86 | `POST` | `/companies/{company_id}/bulk-adoption-jobs` | Adoptar todo el catálogo global en la empresa | `company_products:create`, `company_product_presentations:create` | `WRITE` | [Ver](#86-post-companiescompany_idbulk-adoption-jobs) |
+| 87 | `GET` | `/companies/{company_id}/bulk-adoption-jobs/{job_id}` | Ver el avance de la adopción de todo el catálogo | `company_products:read` | `READ` | [Ver](#87-get-companiescompany_idbulk-adoption-jobsjob_id) |
+| 88 | `POST` | `/companies/{company_id}/company-product-presentations/ensure` | Adoptar las presentaciones de una compra (Purchase) | `company_product_presentations:ensure` + identidad técnica | `WRITE` | [Ver](#88-post-companiescompany_idcompany-product-presentationsensure) |
+| 89 | `POST` | `/companies/{company_id}/company-product-presentations/ensure:undo` | Deshacer lo adoptado para una compra fallida (Purchase) | `company_product_presentations:ensure` + identidad técnica | `WRITE` | [Ver](#89-post-companiescompany_idcompany-product-presentationsensureundo) |
+| 90 | `POST` | `/companies/{company_id}/company-product-presentations/default-pricing-policy:assign` | Meter lo que adoptó una compra en la política de la lista predeterminada (Purchase) | `company_product_presentations:ensure` + identidad técnica | `WRITE` | [Ver](#90-post-companiescompany_idcompany-product-presentationsdefault-pricing-policyassign) |
+| 91 | `POST` | `/companies/{company_id}/company-product-presentations/default-pricing-policy:unassign` | Deshacer la asignación a la política predeterminada de una confirmación fallida (Purchase) | `company_product_presentations:ensure` + identidad técnica | `WRITE` | [Ver](#91-post-companiescompany_idcompany-product-presentationsdefault-pricing-policyunassign) |
 
-Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización). Las 83 y 84 (deshacer el proveedor o el cliente asegurado cuando la compra o la venta falla, regla D29) tampoco están aún en el contrato desplegado. La 85 (todas las presentaciones en una política, una sola solicitud) está solo en el entorno local.
+Las operaciones 75 y 76 (bloqueo y desbloqueo del proveedor) se numeran al final para no alterar las referencias a las demás; con las dos de salud la tabla cubre las 76 operaciones del contrato. Las 77 y 78 (compra con cualquier proveedor) y las 79 y 80 (venta a cualquier cliente) están en el código y aún no en el contrato desplegado, igual que la 81 (crear o completar la lista y su política de ganancia) y la 82 (actualizar el proveedor y su organización). Las 83 y 84 (deshacer el proveedor o el cliente asegurado cuando la compra o la venta falla, regla D29) tampoco están aún en el contrato desplegado. La 85 (todas las presentaciones en una política, una sola solicitud) está solo en el entorno local. Las 88 a 91 (la compra adopta las presentaciones globales de sus líneas y las mete en la política predeterminada, también al confirmar, con su deshacer, 2026-12-06) llegan con el próximo despliegue.
 
 ## Operaciones
 
@@ -3993,6 +3999,177 @@ Ejemplo de respuesta `200` en curso, con fallos (valores ilustrativos):
 
 Errores propios: `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` si el proceso no existe o es de otra empresa.
 
+### 88. `POST /companies/{company_id}/company-product-presentations/ensure`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Adoptar las presentaciones de una compra |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations/ensure` |
+| Permiso | `perm:commercial-relationship:company_product_presentations:ensure` y **identidad técnica**: solo la cuenta de servicio `purchase-service`; un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía: la llama Purchase después de validar el acceso del usuario a la empresa y la sucursal) |
+| Cabeceras | `Authorization` (token `client_credentials` de Purchase), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la compra |
+
+Cuerpo (`PresentationEnsureRequest`; rechaza campos adicionales): `global_product_presentation_ids` (de 1 a 100 UUID distintos, obligatorio: las presentaciones globales de las líneas de la compra) y `on_behalf_of` (string 1–255, opcional: el `sub` del usuario que compra, que queda como autor; sin él, la cuenta técnica). Un id repetido → `422`.
+
+Efecto: Purchase la llama al crear un borrador o agregar una línea con `global_product_presentation_id`. Es la misma adopción de `bulk-adoptions` con valores automáticos (nombre = nombre canónico, moneda `COP`, banderas por defecto y código interno = código de barras principal de la presentación base o el consecutivo `P-000001`), con el primer uso en Product Catalog y la misma auditoría. Si la empresa aún no tiene el producto, lo adopta primero. Responde siempre `200` con un resultado por presentación, en el orden recibido:
+
+- `EXISTING`: la empresa ya la tenía; no cambia nada (aunque esté inactiva: la compra la rechaza después);
+- `ADOPTED`: se adoptó ahora; `product_adopted` dice si también se adoptó su producto;
+- `REJECTED`: no se pudo adoptar; `reason` trae el motivo de la adopción masiva (`GLOBAL_NOT_FOUND`, `GLOBAL_INACTIVE`, `NOT_ELIGIBLE`, `PRODUCT_MISMATCH`, `COMPANY_PRODUCT_INACTIVE`, `DUPLICATE_INTERNAL_CODE`, `DUPLICATE_SKU`, `PRODUCT_REJECTED` o `DEPENDENCY_UNAVAILABLE`).
+
+Es idempotente: repetirla no crea copias. Purchase usa lo adoptado ahora para deshacerlo si la compra no se guarda ([89](#89-post-companiescompany_idcompany-product-presentationsensureundo)). Errores: sin el permiso o sin identidad técnica → `403 FORBIDDEN`; Product Catalog sin responder a las lecturas iniciales → `503` sin adoptar nada. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-product-presentations/ensure' \
+  -H "Authorization: Bearer $PURCHASE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "global_product_presentation_ids": ["9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d"],
+    "on_behalf_of": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c"
+  }'
+```
+
+Ejemplo de respuesta `200` (`PresentationEnsureResponse`; valores ilustrativos):
+
+```json
+{
+  "items": [
+    {
+      "global_product_presentation_id": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "global_product_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "company_product_id": "c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f",
+      "company_product_presentation_id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+      "outcome": "ADOPTED",
+      "product_adopted": true,
+      "reason": null
+    }
+  ]
+}
+```
+
+### 89. `POST /companies/{company_id}/company-product-presentations/ensure:undo`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Deshacer lo adoptado para una compra fallida |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations/ensure:undo` |
+| Permiso | `perm:commercial-relationship:company_product_presentations:ensure` y **identidad técnica** (solo `purchase-service`); un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía, como la 88) |
+| Cabeceras | `Authorization` (token `client_credentials` de Purchase), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la compra |
+
+Cuerpo (`PresentationEnsureUndoRequest`; rechaza campos adicionales), con lo que devolvió la [88](#88-post-companiescompany_idcompany-product-presentationsensure): `company_product_presentation_ids` (hasta 100, las de `outcome` `ADOPTED`) y `company_product_ids` (hasta 100, los de `product_adopted` `true`).
+
+Efecto (regla D29, todo o nada): Purchase la llama cuando la compra que pidió la 88 no se pudo guardar. Borra esas presentaciones y productos de la empresa y audita `DELETE_COMPANY_PRODUCT_PRESENTATION` y `DELETE_COMPANY_PRODUCT`. Lo que ya no existe no cuenta. El primer uso en Product Catalog no se revierte.
+
+Responde `204` sin cuerpo. Errores: algo de lo adoptado ya tiene datos que dependen de él (un precio, un producto de proveedor, otra presentación del producto…) → `409 ENSURE_UNDO_NOT_ALLOWED` y no se borra nada; sin el permiso o sin identidad técnica → `403 FORBIDDEN`. En esos casos Purchase informa en su error que lo adoptado quedó guardado. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-product-presentations/ensure:undo' \
+  -H "Authorization: Bearer $PURCHASE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "company_product_presentation_ids": ["d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a"],
+    "company_product_ids": ["c3d4e5f6-a7b8-4c9d-8e0f-1a2b3c4d5e6f"]
+  }'
+```
+
+Respuesta `204` sin cuerpo.
+
+### 90. `POST /companies/{company_id}/company-product-presentations/default-pricing-policy:assign`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Meter lo que adoptó una compra en la política de la lista predeterminada |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations/default-pricing-policy:assign` |
+| Permiso | `perm:commercial-relationship:company_product_presentations:ensure` y **identidad técnica** (solo `purchase-service`); un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía, como la 88) |
+| Cabeceras | `Authorization` (token `client_credentials` de Purchase), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la compra |
+
+Cuerpo (`DefaultPolicyAssignRequest`; rechaza campos adicionales): `company_product_presentation_ids` (de 1 a 100, las de `outcome` `ADOPTED` de la [88](#88-post-companiescompany_idcompany-product-presentationsensure)) y `on_behalf_of` (opcional, el `sub` del usuario que compra; queda como autor).
+
+Efecto: Purchase la llama **después de guardar** el borrador o la línea que adoptó presentaciones, y al confirmar con las presentaciones que no tienen política (si la confirmación falla después, lo deshace con la [91](#91-post-companiescompany_idcompany-product-presentationsdefault-pricing-policyunassign)), para que la compra se pueda confirmar sin asignarlas a mano. Va después de guardar porque el historial de asignaciones a políticas no se borra (spec 021): si fuera antes, una compra fallida ya no podría deshacer lo adoptado con la [89](#89-post-companiescompany_idcompany-product-presentationsensureundo). Busca cada lista de la empresa `ACTIVE`, predeterminada (`is_default`) y vigente con **una sola** política `ACTIVE` y término vigente, y le asigna las presentaciones `ACTIVE` y vendibles que aún no están en una política de esa lista, con `ASSIGN_PRICING_POLICY_PRESENTATION` en Audit. Si la lista no tiene política o tiene varias, no elige ninguna. No cambia precios: el precio se calcula al recibir.
+
+Responde siempre `200` con `items`: por cada presentación, en el orden recibido y sin repetidos, `company_product_presentation_id` y `pricing_policy_ids` (las políticas asignadas ahora; vacío si ya estaba, si no es vendible o si no hay política única). Si una asignación falla, se descarta y queda en el registro. Errores: sin el permiso o sin identidad técnica → `403 FORBIDDEN`; cuerpo inválido → `422`. Para Purchase es un complemento: si esta ruta no responde, la compra queda guardada igual con el aviso `PRICING_POLICY_NOT_CONFIGURED` en esas líneas. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-product-presentations/default-pricing-policy:assign' \
+  -H "Authorization: Bearer $PURCHASE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "company_product_presentation_ids": ["d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a"],
+    "on_behalf_of": "6f1c2d3e-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+  }'
+```
+
+Respuesta `200`:
+
+```json
+{
+  "items": [
+    {
+      "company_product_presentation_id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+      "pricing_policy_ids": ["e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b"]
+    }
+  ]
+}
+```
+
+### 91. `POST /companies/{company_id}/company-product-presentations/default-pricing-policy:unassign`
+
+| | |
+|---|---|
+| Clasificación | `WRITE` · Deshacer la asignación a la política predeterminada de una confirmación fallida |
+| URL | `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations/default-pricing-policy:unassign` |
+| Permiso | `perm:commercial-relationship:company_product_presentations:ensure` y **identidad técnica** (solo `purchase-service`); un usuario humano recibe `403` aunque tenga el rol |
+| Alcance | Empresa (sin membresía, como la 88) |
+| Cabeceras | `Authorization` (token `client_credentials` de Purchase), `Content-Type: application/json` |
+
+| Nombre | Dónde | Tipo | Obligatorio | Cómo obtenerlo |
+|---|---|---|---|---|
+| `company_id` | ruta | UUID | Sí | La empresa de la compra |
+
+Cuerpo (`DefaultPolicyUnassignRequest`; rechaza campos adicionales): `items` (de 1 a 100), cada uno con `company_product_presentation_id` y `pricing_policy_id`, los pares que devolvió la [90](#90-post-companiescompany_idcompany-product-presentationsdefault-pricing-policyassign).
+
+Efecto (regla D29, todo o nada): Purchase la llama cuando la confirmación que asignó con la 90 falla después. Cierra la vigencia de cada asignación (el historial de la spec 021 no se borra) con `UNASSIGN_PRICING_POLICY_PRESENTATION` en Audit; la presentación vuelve a quedar sin política. Lo que ya no está asignado, una política inactiva o de otra empresa no cuentan. No cambia precios.
+
+Responde `204` sin cuerpo. Errores: sin el permiso o sin identidad técnica → `403 FORBIDDEN`; cuerpo inválido → `422`. El frontend no la llama.
+
+Ejemplo de solicitud (valores ilustrativos; la envía Purchase):
+
+```bash
+curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/company-product-presentations/default-pricing-policy:unassign' \
+  -H "Authorization: Bearer $PURCHASE_SERVICE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "items": [
+      {
+        "company_product_presentation_id": "d4e5f6a7-b8c9-4d0e-9f1a-2b3c4d5e6f7a",
+        "pricing_policy_id": "e5f6a7b8-c9d0-4e1f-8a2b-3c4d5e6f7a8b"
+      }
+    ]
+  }'
+```
+
+Respuesta `204` sin cuerpo.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -4007,7 +4184,7 @@ Errores propios: `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` si el proceso no existe
 | `409 …PRESENTATION_ALREADY_IN_POLICY` | La presentación ya está en otra política de la lista | Retirarla primero |
 | `422 …MARKUP_PERCENTAGE_OUT_OF_RANGE` / `TAX_PERCENTAGE_OUT_OF_RANGE` | Porcentaje fuera de 0–1000 / 0–100 | Corregir |
 | `409 …VERSION_CONFLICT` / `INVALID_STATUS_TRANSITION` | Concurrencia o estado | Recargar |
-| `409 …ENSURE_UNDO_NOT_ALLOWED` | Al deshacer una compra fallida, el proveedor recién asociado ya tiene productos o condiciones de pago | Revisarlo a mano; no se borró |
+| `409 …ENSURE_UNDO_NOT_ALLOWED` | Al deshacer una compra fallida, el proveedor recién asociado ya tiene productos o condiciones de pago, o lo adoptado para la compra ya tiene datos | Revisarlo a mano; no se borró |
 | `409 …BULK_ADOPTION_JOB_ACTIVE` | La empresa ya tiene una adopción de todo el catálogo en espera o en curso | Consultar `active_job_id` en la 87 |
 | `503` con `dependency` | Operational Context, Product Catalog, Party Identity o Payment Reference caídos | Reintentar |
 
@@ -4027,8 +4204,8 @@ Errores propios: `404 COMMERCIAL_RELATIONSHIP.NOT_FOUND` si el proceso no existe
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–87 se agregaron después; la 83 y la 84 llegan con el próximo despliegue y la 85 a la 87 están solo en el entorno local) |
-| Operaciones documentadas | 87 (las 76 anteriores más las fichas 77–87: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización, los dos `ensure:undo`, la política para todas las presentaciones y la adopción de todo el catálogo con su avance) |
+| Operaciones en el OpenAPI desplegado | 76 (las fichas 77–91 se agregaron después; de la 88 a la 91 llegan con el próximo despliegue) |
+| Operaciones documentadas | 91 (las 76 anteriores más las fichas 77–91: candidatos, `ensure` de proveedor, cliente y política, proveedor con su organización, los dos `ensure:undo`, la política para todas las presentaciones, la adopción de todo el catálogo con su avance y la adopción desde la compra con su deshacer y su política predeterminada) |
 | Permisos contrastados con el código | Sí (`api/company_products.py`, `company_product_taxes.py`, `company_customers.py`, `company_suppliers.py`, `company_summaries.py`, `company_product_presentations.py`, `supplier_products.py`, `supplier_payment_conditions.py`, `price_lists.py`, `price_list_items.py`, `applicable_prices.py`, `pricing_policies.py`, `automatic_prices.py`, `company_scope.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado; `api/errors.py`; docstrings de `application/*_service.py`; `domain/pricing_policy.py`, `domain/purchase_tax.py`) |
 | Verificado | Las listas aplican `status=ACTIVE` por defecto; una segunda lista predeterminada en la misma moneda reemplaza a la anterior; `origin: MANUAL` en precios manuales; hasta 1000 presentaciones por cambio de política (100 al crearla) |

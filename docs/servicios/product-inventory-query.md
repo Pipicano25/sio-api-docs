@@ -195,7 +195,7 @@ curl -sS 'https://sio-product-inventory-query-dev.onrender.com/health/ready'
 | Permiso | `perm:product-inventory-query:product_overviews:read` (+ bloques según permisos) |
 | Alcance | Empresa; `scope=COMPANY` (por defecto) o `branch_id` repetible |
 
-Parámetros: `company_id` (ruta, [cómo obtenerlo](../parametros/company-id.md)); `branch_id` (query, repetible, [cómo obtenerlo](../parametros/branch-id.md)) o `scope=COMPANY`; los filtros comunes, `price_list_id`, `sort`, `page_size`, `cursor`.
+Parámetros: `company_id` (ruta, [cómo obtenerlo](../parametros/company-id.md)); `branch_id` (query, repetible, [cómo obtenerlo](../parametros/branch-id.md)) o `scope=COMPANY`; los filtros comunes, `price_list_id`, `sort`, `page_size`, `cursor`, `include_images` y `view` (`full` por defecto o `summary`, [vista resumida](#vista-resumida-viewsummary)).
 
 ```bash
 curl -sS 'https://sio-product-inventory-query-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/product-overviews?search=acetaminofen&status=ACTIVE&page_size=20' \
@@ -383,6 +383,75 @@ Ejemplo de respuesta `200` (`CursorPage_ProductOverview_`; valores ilustrativos)
   "partial_reason": null,
   "sort_applied": "display_name:asc",
   "resolved_at": "2026-10-19T15:04:05Z"
+}
+```
+
+#### Vista resumida (`view=summary`)
+
+Agregada el 2026-12-06. Sirve en las operaciones 3 y 4. Con `view=summary` cada producto trae solo lo necesario para vender. Sin el parámetro, o con `view=full`, la respuesta es la completa de siempre. `view` solo cambia la forma de la respuesta: no filtra ni ordena, no forma parte de la huella del cursor y se puede cambiar entre páginas. Otro valor responde `422`, igual que enviarlo a otra consulta.
+
+| Campo | Significado |
+|---|---|
+| `company_product_id`, `display_name`, `internal_code` | Producto de la empresa |
+| `presentations[].company_product_presentation_id`, `name`, `sku`, `base_quantity_factor` | Presentación y unidades base que trae |
+| `presentations[].available_units` | Presentaciones completas que alcanzan con la existencia del producto (en la operación 4, la de la sucursal de la ruta). No hay existencia a nivel de producto en esta vista. Es la misma existencia contada en esa presentación: **no se suma** con las demás. Solo con el permiso de existencias |
+| `presentations[].prices` | Como en la vista completa, sin `price_list_name` ni `price_list_item_id`: `price_list_id`, `price_list_code`, `is_default`, `unit_price`, `currency_code`. Solo con el permiso de precios |
+
+Los campos de paginación (`has_next`, `next_cursor`, `partial`, `sort_applied`, `resolved_at`…) no cambian.
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-product-inventory-query-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/product-overviews?stock_state=IN_STOCK&view=summary' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Ejemplo de respuesta `200` (valores ilustrativos: 10 tabletas sueltas y una caja x 20 son 30 tabletas, que alcanzan para 30 unidades o para 1 caja):
+
+```json
+{
+  "items": [
+    {
+      "company_product_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+      "display_name": "Metildigoxina 0.1 mg tableta",
+      "internal_code": "000123",
+      "presentations": [
+        {
+          "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
+          "name": "Unidad",
+          "sku": "7701234567890",
+          "base_quantity_factor": "1.0000",
+          "available_units": 30,
+          "prices": [
+            {
+              "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
+              "price_list_code": "PUBLICO",
+              "is_default": true,
+              "unit_price": "800.00",
+              "currency_code": "COP"
+            }
+          ]
+        },
+        {
+          "company_product_presentation_id": "b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
+          "name": "Caja x 20",
+          "sku": "7701234567891",
+          "base_quantity_factor": "20.0000",
+          "available_units": 1,
+          "prices": []
+        }
+      ]
+    }
+  ],
+  "page_size": 20,
+  "has_next": false,
+  "next_cursor": null,
+  "pagination_reset": false,
+  "pagination_reset_reason": null,
+  "partial": false,
+  "partial_reason": null,
+  "sort_applied": "display_name:asc",
+  "resolved_at": "2026-12-06T15:04:05Z"
 }
 ```
 
