@@ -32,11 +32,11 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 | Reporte | Permiso del reporte | Permiso del propietario | Grupos de la plantilla que tienen ambos |
 |---|---|---|---|
 | Productos más vendidos | `perm:business-reporting:top_selling_products:read` | `perm:sales:sales:read` (Sales) | `superadmin`, `admin`, `Ventas` |
-| Ventas por sucursal | `perm:business-reporting:sales_by_branch:read` | `perm:sales:sales:read` | `superadmin`, `admin` |
+| Ventas por sucursal | `perm:business-reporting:sales_by_branch:read` | `perm:sales:sales:read` | `superadmin`, `admin`, `Ventas` |
 | Compras | `perm:business-reporting:purchases:read` | `perm:purchase:purchases:read` (Purchase) | `superadmin`, `admin`, `Compras` |
 | Evolución de existencias | `perm:business-reporting:stock_evolution:read` | `perm:inventory:stock_evolution:read` (Inventory) | `superadmin`, `admin`, `Inventario` |
 
-Ningún grupo de área (`Compras`, `Ventas`, `Inventario`) tiene el reporte de ventas por sucursal en la plantilla.
+`Ventas` tiene los dos reportes de ventas: productos más vendidos y ventas por sucursal (este último desde 2026-12-06).
 
 ## Alcance de datos
 
@@ -68,13 +68,10 @@ Todos los reportes incluyen: `report` (nombre del reporte), `company_id`, `date_
 
 Con `format=csv` la respuesta es `text/csv; charset=utf-8` con cabecera `Content-Disposition: attachment; filename="<reporte>-<company_id>-<date_from>-<date_to>.csv"` (las rutas por sucursal añaden el `branch_id` al nombre). Separador coma, fin de línea CRLF, misma información que el JSON. En compras y existencias el CSV incluye **todas las páginas**, con un máximo de 50 000 filas (si se supera, `422`). El servidor dedica hasta 120 s a un CSV y 10 s a un JSON; si una dependencia no responde a tiempo, `503`.
 
-```ts
-const url = new URL(`https://sio-business-reporting-dev.onrender.com/api/v1/companies/${companyId}/reports/purchases`);
-url.searchParams.set("date_from", "2026-10-01");
-url.searchParams.set("date_to", "2026-10-19");
-url.searchParams.set("format", "csv");
-const respuesta = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-const blob = await respuesta.blob(); // guardar con el nombre de Content-Disposition
+```bash
+curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/purchases?date_from=2026-10-01&date_to=2026-10-19&format=csv' \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -o compras.csv
 ```
 
 ## Tabla de endpoints
