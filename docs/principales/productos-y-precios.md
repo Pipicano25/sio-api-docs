@@ -1196,9 +1196,9 @@ curl -X GET \
 
 Habilita en la empresa una presentación global de un producto ya adoptado, con sus banderas de compra y venta y si es la predeterminada. El resultado es la presentación empresarial cuyo `id` ([company_product_presentation_id](../parametros/company-product-presentation-id.md)) piden las líneas de venta y compra, los precios y las políticas.
 
-Reglas verificadas en el código, en este orden: (1) una predeterminada de compra debe ser comprable y una de venta, vendible; (2) el producto empresarial debe ser de la empresa y estar `ACTIVE`; (3) la presentación global no puede estar ya adoptada para ese producto, en ningún estado; (4) `sku` e `internal_code`, si se envían, únicos en la empresa; (5) la presentación global debe existir, estar `ACTIVE`, pertenecer al mismo producto global y ser elegible; (6) registra el primer uso en Product Catalog. Si se marca como predeterminada de compra o de venta, quita esa marca a las demás presentaciones del producto. Crea la presentación `ACTIVE`, devuelve `Location: /api/v1/company-product-presentations/{id}` y registra `CREATE_COMPANY_PRODUCT_PRESENTATION` en Audit.
+Reglas verificadas en el código, en este orden: (1) una predeterminada de compra debe ser comprable y una de venta, vendible; (2) el producto empresarial debe ser de la empresa y estar `ACTIVE`: si no se envía `company_product_id`, se consulta la presentación global en Product Catalog y se usa el producto con que la empresa adoptó su producto global (si no lo ha adoptado, `422 COMPANY_PRODUCT_NOT_FOUND` pidiendo adoptarlo primero); (3) la presentación global no puede estar ya adoptada para ese producto, en ningún estado; (4) `sku` e `internal_code`, si se envían, únicos en la empresa; (5) la presentación global debe existir, estar `ACTIVE`, pertenecer al mismo producto global y ser elegible; (6) registra el primer uso en Product Catalog. Si se marca como predeterminada de compra o de venta, quita esa marca a las demás presentaciones del producto. Crea la presentación `ACTIVE`, devuelve `Location: /api/v1/company-product-presentations/{id}` y registra `CREATE_COMPANY_PRODUCT_PRESENTATION` en Audit.
 
-Antes necesita: el `company_product_id` ([API 8](#8-adoptar-un-producto-global-en-la-empresa) o [API 9](#9-buscar-y-listar-los-productos-de-la-empresa)) y un `global_product_presentation_id` **del mismo producto global** ([API 5](#5-consultar-las-presentaciones-globales-de-un-producto)); empresa `ACTIVE`.
+Antes necesita: un `global_product_presentation_id` ([API 5](#5-consultar-las-presentaciones-globales-de-un-producto)) de un producto global que la empresa ya adoptó ([API 8](#8-adoptar-un-producto-global-en-la-empresa)); empresa `ACTIVE`. Basta la presentación: `company_product_id` es opcional y el servicio lo deriva; la respuesta lo trae.
 
 ### ¿Cómo se realiza la solicitud?
 
@@ -1208,7 +1208,6 @@ curl -X POST \
   -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "global_product_presentation_id": "8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d",
     "internal_code": "PRD-0001-CJ",
     "sku": "7702001023456",
@@ -1238,7 +1237,6 @@ curl -X POST \
 
 ```json
 {
-  "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
   "global_product_presentation_id": "8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d",
   "internal_code": "PRD-0001-CJ",
   "sku": "7702001023456",
@@ -1252,7 +1250,7 @@ curl -X POST \
 
 | Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
 |---|---|---|---|---|---|
-| `company_product_id` | UUID | Sí | Producto de la empresa, `ACTIVE` | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `id` de la [API 8](#8-adoptar-un-producto-global-en-la-empresa) (adopta el producto; errores en §8) o `items[].id` de la [API 9](#9-buscar-y-listar-los-productos-de-la-empresa) (lista los productos de la empresa; errores en §9) · guía [company_product_id](../parametros/company-product-id.md) |
+| `company_product_id` | UUID \| null | No | Producto de la empresa, `ACTIVE`. Se deriva de la presentación global; si se envía, la presentación global debe ser de su producto global | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `id` de la [API 8](#8-adoptar-un-producto-global-en-la-empresa) (adopta el producto; errores en §8) o `items[].id` de la [API 9](#9-buscar-y-listar-los-productos-de-la-empresa) (lista los productos de la empresa; errores en §9) · guía [company_product_id](../parametros/company-product-id.md) |
 | `global_product_presentation_id` | UUID | Sí | Presentación global `ACTIVE` y elegible del mismo producto global | `8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d` | `[].id` de la [API 5](#5-consultar-las-presentaciones-globales-de-un-producto) con el `global_product_id` del producto (lista sus presentaciones; errores en §5) · guía [global_product_presentation_id](../parametros/global-product-presentation-id.md) |
 | `internal_code` | string (≤ 80) \| null | No | Código interno de la presentación; único en la empresa | `PRD-0001-CJ` | Formulario |
 | `sku` | string (≤ 80) \| null | No | SKU; único en la empresa | `7702001023456` | Formulario o Lector de códigos |
@@ -1304,7 +1302,7 @@ curl -X POST \
 | `409` | `COMMERCIAL_RELATIONSHIP.DUPLICATE_SKU` | Otra presentación de la empresa ya usa ese `sku` | Pedir otro SKU |
 | `409` | `COMMERCIAL_RELATIONSHIP.DUPLICATE_INTERNAL_CODE` | Otra presentación de la empresa ya usa ese `internal_code` | Pedir otro código |
 | `422` | `COMMERCIAL_RELATIONSHIP.DEFAULT_FLAG_INVALID` | Predeterminada de compra no comprable o de venta no vendible | Corregir las banderas |
-| `422` | `COMMERCIAL_RELATIONSHIP.COMPANY_PRODUCT_NOT_FOUND` | El producto empresarial no existe en la empresa | Volver a elegir el producto |
+| `422` | `COMMERCIAL_RELATIONSHIP.COMPANY_PRODUCT_NOT_FOUND` | El producto empresarial no existe en la empresa; sin `company_product_id`, la empresa no ha adoptado el producto global de la presentación (campo `global_product_presentation_id`, extensión `global_product_id`) | Volver a elegir el producto o adoptarlo primero con la [API 8](#8-adoptar-un-producto-global-en-la-empresa) |
 | `422` | `COMMERCIAL_RELATIONSHIP.COMPANY_PRODUCT_INACTIVE` | El producto empresarial está `INACTIVE` | Reactivarlo antes (CR 10) |
 | `422` | `COMMERCIAL_RELATIONSHIP.GLOBAL_PRESENTATION_NOT_FOUND` / `GLOBAL_PRESENTATION_INACTIVE` / `GLOBAL_PRESENTATION_NOT_ELIGIBLE` | La presentación global no existe, está inactiva o no es elegible para adopción | Elegir otra presentación de la [API 5](#5-consultar-las-presentaciones-globales-de-un-producto) |
 | `422` | `COMMERCIAL_RELATIONSHIP.GLOBAL_PRESENTATION_OF_OTHER_PRODUCT` | La presentación global no pertenece al producto global adoptado | Listar las presentaciones del producto correcto |
@@ -1905,9 +1903,9 @@ No se admiten en el cuerpo `currency_code`, `company_id` ni `status`: su presenc
 
 Fija a mano el precio de venta de una presentación en una lista, con vigencia opcional. Es el precio que verá el vendedor en la [API 18](#18-consultar-los-precios-vigentes) y que Sales congela en la venta.
 
-Reglas verificadas en el código, en este orden: (1) la lista debe ser de la empresa y estar `ACTIVE`; (2) el producto debe ser de la empresa y estar `ACTIVE`; (3) la presentación debe ser de la empresa, del mismo producto, `ACTIVE` y vendible; (4) `unit_price` ≥ 0 y sin más decimales que la moneda de la lista (sin redondeo); (5) si `valid_from` se omite toma el instante del servidor; (6) `valid_to` posterior a `valid_from`; (7) la vigencia no puede cruzarse con otro precio `ACTIVE` de la misma lista, producto y presentación. Crea el precio `ACTIVE` con `origin: null` (manual), devuelve `Location: /api/v1/price-list-items/{id}` y registra `CREATE_PRICE_LIST_ITEM` en Audit. El código no compara la moneda del producto con la de la lista.
+Reglas verificadas en el código, en este orden: (1) la lista debe ser de la empresa y estar `ACTIVE`; (2) el producto debe ser de la empresa y estar `ACTIVE` (si no se envía `company_product_id`, es el de la presentación; si la presentación no existe, `422 PRESENTATION_NOT_FOUND`); (3) la presentación debe ser de la empresa, del mismo producto, `ACTIVE` y vendible; (4) `unit_price` ≥ 0 y sin más decimales que la moneda de la lista (sin redondeo); (5) si `valid_from` se omite toma el instante del servidor; (6) `valid_to` posterior a `valid_from`; (7) la vigencia no puede cruzarse con otro precio `ACTIVE` de la misma lista, producto y presentación. Crea el precio `ACTIVE` con `origin: null` (manual), devuelve `Location: /api/v1/price-list-items/{id}` y registra `CREATE_PRICE_LIST_ITEM` en Audit. El código no compara la moneda del producto con la de la lista.
 
-Antes necesita: la lista ([API 14](#14-crear-una-lista-de-precios) o [API 15](#15-consultar-las-listas-de-precios-de-la-empresa)), el producto ([API 9](#9-buscar-y-listar-los-productos-de-la-empresa)) y la presentación vendible ([API 12](#12-consultar-las-presentaciones-de-la-empresa)); empresa `ACTIVE`.
+Antes necesita: la lista ([API 14](#14-crear-una-lista-de-precios) o [API 15](#15-consultar-las-listas-de-precios-de-la-empresa)) y la presentación vendible ([API 12](#12-consultar-las-presentaciones-de-la-empresa)); empresa `ACTIVE`. Basta la presentación: `company_product_id` es opcional y el servicio lo deriva; la respuesta lo trae.
 
 ### ¿Cómo se realiza la solicitud?
 
@@ -1918,7 +1916,6 @@ curl -X POST \
   -H 'Content-Type: application/json' \
   -d '{
     "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
     "unit_price": "8500.00",
     "valid_from": "2026-10-20T00:00:00Z",
@@ -1945,7 +1942,6 @@ curl -X POST \
 ```json
 {
   "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-  "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
   "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
   "unit_price": "8500.00",
   "valid_from": "2026-10-20T00:00:00Z",
@@ -1956,8 +1952,8 @@ curl -X POST \
 | Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
 |---|---|---|---|---|---|
 | `price_list_id` | UUID | Sí | Lista `ACTIVE` de la empresa | `5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b` | `items[].id` de la [API 15](#15-consultar-las-listas-de-precios-de-la-empresa) (lista las listas de precios; errores en §15) o `id` de la [API 14](#14-crear-una-lista-de-precios) (crea la lista; errores en §14) · guía [price_list_id](../parametros/price-list-id.md) |
-| `company_product_id` | UUID | Sí | Producto `ACTIVE` de la empresa | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].id` de la [API 9](#9-buscar-y-listar-los-productos-de-la-empresa) (lista los productos de la empresa; errores en §9) · guía [company_product_id](../parametros/company-product-id.md) |
-| `company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y vendible de ese producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].id` de la [API 12](#12-consultar-las-presentaciones-de-la-empresa) con `company_product_id` e `is_sellable=true` (lista las presentaciones; errores en §12) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_id` | UUID \| null | No | Producto `ACTIVE` de la empresa. Se deriva de la presentación; si se envía, la presentación debe ser de este producto (`422 PRESENTATION_OF_OTHER_PRODUCT`) | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].id` de la [API 9](#9-buscar-y-listar-los-productos-de-la-empresa) (lista los productos de la empresa; errores en §9) · guía [company_product_id](../parametros/company-product-id.md) |
+| `company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y vendible de la empresa; de ella se deriva el producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].id` de la [API 12](#12-consultar-las-presentaciones-de-la-empresa) con `company_product_id` e `is_sellable=true` (lista las presentaciones; errores en §12) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
 | `unit_price` | número o texto decimal ≥ 0 | Sí | Precio de venta por presentación; como máximo los decimales de la moneda de la lista | `8500.00` | Formulario |
 | `valid_from` | date-time con zona \| null | No; por defecto el instante del servidor | Inicio de vigencia | `2026-10-20T00:00:00Z` | Formulario |
 | `valid_to` | date-time con zona \| null | No | Fin de vigencia (exclusivo); `null` es «sin fin» | `null` | Formulario |

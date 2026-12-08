@@ -1190,7 +1190,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_CompanyProductPresentationRespons
 
 ### 27. `POST /companies/{company_id}/company-product-presentations`
 
-`WRITE`. URL `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations`; permiso `company_product_presentations:create`. Cuerpo `CompanyProductPresentationCreate` (ver la guía del parámetro). Reglas: producto empresarial de la empresa y activo (`422 COMPANY_PRODUCT_NOT_FOUND` / `_INACTIVE`); presentación global del mismo producto global, activa y elegible (`422 GLOBAL_PRESENTATION_NOT_FOUND` / `_INACTIVE` / `_NOT_ELIGIBLE` / `_OF_OTHER_PRODUCT`); una adopción por presentación global y empresa (`409 DUPLICATE_PRESENTATION_ADOPTION`); `sku` único por empresa (`409 DUPLICATE_SKU`); las banderas `is_default_purchase`/`is_default_sale` exigen que la presentación sea comprable/vendible y activa (`422 DEFAULT_FLAG_INVALID`, `DEFAULT_REQUIRES_ACTIVE`).
+`WRITE`. URL `https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-product-presentations`; permiso `company_product_presentations:create`. Cuerpo `CompanyProductPresentationCreate` (ver la guía del parámetro). **Basta la presentación global**: `company_product_id` es opcional; si no llega, el servicio consulta la presentación en Product Catalog y usa el producto con que la empresa adoptó su producto global. Si la empresa aún no lo ha adoptado responde `422 COMPANY_PRODUCT_NOT_FOUND` en el campo `global_product_presentation_id`, con el mensaje «adopte primero el producto» y la extensión `global_product_id` (el que hay que adoptar en la operación 4). Si llegan los dos, la presentación global debe ser del producto enviado (`422 GLOBAL_PRESENTATION_OF_OTHER_PRODUCT`). La respuesta siempre trae `company_product_id`. Reglas: producto empresarial de la empresa y activo (`422 COMPANY_PRODUCT_NOT_FOUND` / `_INACTIVE`); presentación global del mismo producto global, activa y elegible (`422 GLOBAL_PRESENTATION_NOT_FOUND` / `_INACTIVE` / `_NOT_ELIGIBLE` / `_OF_OTHER_PRODUCT`); una adopción por presentación global y empresa (`409 DUPLICATE_PRESENTATION_ADOPTION`); `sku` único por empresa (`409 DUPLICATE_SKU`); las banderas `is_default_purchase`/`is_default_sale` exigen que la presentación sea comprable/vendible y activa (`422 DEFAULT_FLAG_INVALID`, `DEFAULT_REQUIRES_ACTIVE`).
 
 **Todo o nada (D29).** Funciona igual que en la operación 4: primero se guarda la presentación, después se marca su primer uso en Product Catalog (con reintentos) y, si la marca no se logra, se borra la presentación recién adoptada. Si la adopción le había quitado a otra presentación la marca de predeterminada de compra o de venta, esa marca vuelve a la presentación que la tenía, siempre que siga activa y ninguna otra la haya tomado entretanto. El error trae `rollback` con la pieza `company_product_presentation`.
 
@@ -1201,7 +1201,6 @@ curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/co
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "global_product_presentation_id": "8a9b0c1d-2e3f-4a4b-9c5d-6e7f8a9b0c1d",
     "internal_code": "PRD-0001-CJ100",
     "sku": "ACET-500-CJ100",
@@ -1536,8 +1535,8 @@ Ejemplo de respuesta `200` (`PaginatedResponse_SupplierProductResponse_`; valore
 | Campo | Tipo | Obligatorio | Validación | Cómo obtenerlo |
 |---|---|---|---|---|
 | `company_supplier_id` | UUID | Sí | Proveedor `ACTIVE` (no bloqueado) | [company_supplier_id](../parametros/supplier-id.md) |
-| `company_product_id` | UUID | Sí | Producto activo y comprable | [company_product_id](../parametros/company-product-id.md) |
-| `company_product_presentation_id` | UUID \| null | No | Presentación comprable del mismo producto | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_presentation_id` | UUID \| null | Uno de los dos | Presentación comprable de la empresa (`422 PRESENTATION_NOT_FOUND` / `_INACTIVE` / `_NOT_PURCHASABLE`); de ella se deriva el producto | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_id` | UUID \| null | Uno de los dos | Producto activo; opcional si llega la presentación. Si llegan los dos, la presentación debe ser de este producto (`422 PRESENTATION_OF_OTHER_PRODUCT`) | [company_product_id](../parametros/company-product-id.md) |
 | `supplier_product_code` | string \| null | No | ≤ 100 | — |
 | `purchase_unit_id` | UUID | Sí | Unidad de medida de Product Catalog; debe ser la unidad base del producto (`422 PURCHASE_UNIT_NOT_BASE_UNIT`) | [Product Catalog](product-catalog.md), unidades de medida |
 | `minimum_order_quantity` | number \| string | No (`0`) | ≥ 0 | — |
@@ -1548,7 +1547,7 @@ Ejemplo de respuesta `200` (`PaginatedResponse_SupplierProductResponse_`; valore
 | `priority` | integer \| null | No | 0–32767 | — |
 | `is_preferred` | boolean | No (`false`) | — | — |
 
-Reglas: una relación por proveedor, producto y presentación (`409 DUPLICATE_SUPPLIER_PRODUCT`).
+Reglas: basta la presentación (el producto se deriva de ella y la respuesta lo trae); sin presentación ni producto responde `422 VALIDATION_ERROR`; con solo el producto la relación queda sin presentación, como antes. Una relación por proveedor, producto y presentación (`409 DUPLICATE_SUPPLIER_PRODUCT`).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -1565,8 +1564,7 @@ curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/co
     "currency_code": "COP",
     "priority": 1,
     "is_preferred": true,
-    "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61"
+    "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60"
   }'
 ```
 Respuesta `201`.
@@ -2310,15 +2308,14 @@ Ejemplo de respuesta `200` (`PaginatedResponse_PriceListItemResponse_`; valores 
 | Campo | Tipo | Obligatorio | Validación | Cómo obtenerlo |
 |---|---|---|---|---|
 | `price_list_id` | UUID | Sí | Lista de la empresa, activa (`422 PRICE_LIST_NOT_FOUND` / `_INACTIVE`) | Operación 46 |
-| `company_product_id` | UUID | Sí | Producto de la empresa | [company_product_id](../parametros/company-product-id.md) |
-| `company_product_presentation_id` | UUID | Sí | Presentación del mismo producto (`422 PRICE_ITEM_WITHOUT_PRESENTATION`, `PRESENTATION_OF_OTHER_PRODUCT`) | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_presentation_id` | UUID | Sí | Presentación vendible y activa de la empresa (`422 PRESENTATION_NOT_FOUND` / `_INACTIVE` / `_NOT_SELLABLE`); de ella se deriva el producto | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_id` | UUID \| null | No | Se deriva de la presentación. Si se envía, la presentación debe ser de este producto (`422 PRESENTATION_OF_OTHER_PRODUCT`) | [company_product_id](../parametros/company-product-id.md) |
 | `unit_price` | number \| string | Sí | ≥ 0; escala admitida (`422 PRICE_SCALE_NOT_ALLOWED`) | — |
 | `valid_from`, `valid_to` | date-time \| null | No | Sin solapar otro precio de la misma lista y presentación (`409 PRICE_PERIOD_OVERLAP`) | — |
 
 ```json
 {
   "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-  "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
   "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
   "unit_price": "800.00",
   "valid_from": "2026-10-20T00:00:00Z"
@@ -2333,14 +2330,13 @@ curl -sS -X POST 'https://sio-commercial-relationship-dev.onrender.com/api/v1/co
   -H 'Content-Type: application/json' \
   -d '{
     "price_list_id": "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b",
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
     "unit_price": "800.00",
     "valid_from": "2026-10-20T00:00:00Z"
   }'
 ```
 
-Respuesta `201`. La moneda del precio es la de la lista.
+Respuesta `201`. La moneda del precio es la de la lista y `company_product_id` es el de la presentación.
 
 Ejemplo de respuesta `201` (`PriceListItemResponse`; valores ilustrativos):
 

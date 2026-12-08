@@ -169,7 +169,7 @@ Para ver solo los proveedores ya asociados, con su estado y su motivo de bloqueo
 
 ### ¿Qué hace esta API?
 
-Lista las presentaciones de producto adoptadas por la empresa (caja, blíster, unidad…) con sus banderas de compra y venta. En compras se filtra por `is_purchasable=true` para mostrar solo lo que se puede comprar; toda línea de compra exige un `company_product_id` y un `company_product_presentation_id` de ese mismo producto. La tasa de impuesto de compra del producto (`purchase_tax_percentage`) se ve en la ficha del producto (`GET https://sio-commercial-relationship-dev.onrender.com/api/v1/company-products/{company_product_id}`, ficha [CR 7](../servicios/commercial-relationship.md#7-get-company-productscompany_product_id)). La adopción de productos y presentaciones está en [Productos y precios](productos-y-precios.md).
+Lista las presentaciones de producto adoptadas por la empresa (caja, blíster, unidad…) con sus banderas de compra y venta. En compras se filtra por `is_purchasable=true` para mostrar solo lo que se puede comprar; toda línea de compra exige un `company_product_presentation_id` (el `company_product_id` es opcional: la compra lo toma de la presentación). La tasa de impuesto de compra del producto (`purchase_tax_percentage`) se ve en la ficha del producto (`GET https://sio-commercial-relationship-dev.onrender.com/api/v1/company-products/{company_product_id}`, ficha [CR 7](../servicios/commercial-relationship.md#7-get-company-productscompany_product_id)). La adopción de productos y presentaciones está en [Productos y precios](productos-y-precios.md).
 
 Antes necesita: `company_id` con membresía `ACTIVE`.
 
@@ -246,7 +246,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | Campo | Tipo | Significado para el frontend |
 |---|---|---|
 | `items[].id` | UUID | El [company_product_presentation_id](../parametros/company-product-presentation-id.md) de la línea de compra (API 4 a 6) y de la [API 3](#3-verificar-la-cobertura-de-políticas-de-ganancia) |
-| `items[].company_product_id` | UUID | El [company_product_id](../parametros/company-product-id.md) que acompaña a la presentación en la línea |
+| `items[].company_product_id` | UUID | El [company_product_id](../parametros/company-product-id.md) de la presentación; en la línea de compra es opcional (se deriva de la presentación) |
 | `items[].is_purchasable` | boolean | Debe ser `true` para comprar |
 | `items[].is_default_purchase` | boolean | Presentación sugerida para comprar ese producto |
 | `items[].internal_code`, `sku`, `reference_code` | string \| null | Datos para mostrar y buscar |
@@ -400,7 +400,6 @@ curl -X POST \
     "observations": null,
     "lines": [
       {
-        "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
         "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
         "supplier_product_id": null,
         "quantity": "10",
@@ -427,7 +426,6 @@ curl -X POST \
     "supplier_document_number": "FV-8892",
     "lines": [
       {
-        "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
         "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
         "quantity": "10",
         "unit_cost": "50000",
@@ -465,7 +463,6 @@ curl -X POST \
   "observations": null,
   "lines": [
     {
-      "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
       "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "supplier_product_id": null,
       "quantity": "10",
@@ -489,9 +486,9 @@ curl -X POST \
 | `supplier_document_number` | string (1–100) \| null | No; acepta `null` | Número de la factura o remisión del proveedor | `FV-8891` | Formulario |
 | `observations` | string (≤ 2000) \| null | No; acepta `null` | Observaciones | `null` | Formulario |
 | `lines` | array (0–100) | No; por defecto `[]` | Líneas iniciales; una presentación aparece a lo sumo en una línea | ver filas siguientes | Formulario |
-| `lines[].company_product_id` | UUID | Junto con `company_product_presentation_id` (o ninguno de los dos si va `global_product_presentation_id`) | Producto `ACTIVE`, comprable y con control de inventario | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
-| `lines[].company_product_presentation_id` | UUID | Una de las dos formas (esta, con su producto, o `global_product_presentation_id`) | Presentación `ACTIVE` y comprable de ese mismo producto | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
-| `lines[].global_product_presentation_id` | UUID | Una de las dos formas (esta, sola, o las dos de la empresa) | Presentación del catálogo global que la empresa **aún no ha adoptado** (o ya adoptada: entonces se usa la suya). La compra la adopta con su producto antes de guardar el borrador, con valores automáticos y el usuario como autor; si la compra falla después, la adopción se deshace. Guardada la compra, entra en la política de ganancia de la lista predeterminada si esa lista tiene una sola política activa; si no, la línea trae el aviso `PRICING_POLICY_NOT_CONFIGURED` y hay que asignarla antes de confirmar. Mezclar las dos formas → `422 PRESENTATION_REQUIRED`; no adoptable → error en esta línea con el motivo (`GLOBAL_NOT_FOUND` `422`; `NOT_ELIGIBLE`, `GLOBAL_INACTIVE`… `409`) | `9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d` | `id` de `GET https://sio-product-catalog-dev.onrender.com/api/v1/products/{product_id}/presentations` (presentaciones globales del producto; ficha [Product Catalog 67](../servicios/product-catalog.md#67-get-productsproduct_idpresentations)) · detalle en [Purchase 3](../servicios/purchase.md#3-post-companiescompany_idpurchases) |
+| `lines[].company_product_id` | UUID | No; se deriva de `company_product_presentation_id` (no va con `global_product_presentation_id`) | Si se envía, debe ser el producto de la presentación (si no, `422 PRESENTATION_OF_OTHER_PRODUCT`); producto `ACTIVE`, comprable y con control de inventario | `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
+| `lines[].company_product_presentation_id` | UUID | Una de las dos formas (esta o `global_product_presentation_id`) | Presentación `ACTIVE` y comprable de la empresa; de ella sale el producto de la línea. Inexistente o de otra empresa → `422 PRESENTATION_NOT_FOUND` | `a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83` | `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `lines[].global_product_presentation_id` | UUID | Una de las dos formas (esta, sola, o `company_product_presentation_id`) | Presentación del catálogo global que la empresa **aún no ha adoptado** (o ya adoptada: entonces se usa la suya). La compra la adopta con su producto antes de guardar el borrador, con valores automáticos y el usuario como autor; si la compra falla después, la adopción se deshace. Guardada la compra, entra en la política de ganancia de la lista predeterminada si esa lista tiene una sola política activa; si no, la línea trae el aviso `PRICING_POLICY_NOT_CONFIGURED` y hay que asignarla antes de confirmar. Mezclar las dos formas → `422 PRESENTATION_REQUIRED`; no adoptable → error en esta línea con el motivo (`GLOBAL_NOT_FOUND` `422`; `NOT_ELIGIBLE`, `GLOBAL_INACTIVE`… `409`) | `9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d` | `id` de `GET https://sio-product-catalog-dev.onrender.com/api/v1/products/{product_id}/presentations` (presentaciones globales del producto; ficha [Product Catalog 67](../servicios/product-catalog.md#67-get-productsproduct_idpresentations)) · detalle en [Purchase 3](../servicios/purchase.md#3-post-companiescompany_idpurchases) |
 | `lines[].supplier_product_id` | UUID \| null | No; acepta `null` | Producto de proveedor `ACTIVE` del mismo proveedor, producto y presentación (para tiempos de entrega y referencia) | `null` | `items[].id` de `GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/supplier-products?company_supplier_id={company_supplier_id}` (lista los productos que suministra el proveedor; permiso `perm:commercial-relationship:supplier_products:read`; errores `404 NOT_FOUND` sin membresía y `422 VALIDATION_ERROR` por filtros inválidos; ficha [CR 34](../servicios/commercial-relationship.md#34-get-companiescompany_idsupplier-products)) |
 | `lines[].quantity` | decimal (texto o número) | Sí | Cantidad de presentaciones; > 0, hasta 4 decimales; convertida a unidad base no puede necesitar más de 4 decimales | `10` | Formulario |
 | `lines[].unit_cost` | decimal (texto o número) | Sí | Costo por presentación sin impuesto; > 0, hasta 4 decimales; el costo por unidad base resultante debe ser > 0 | `50000` | Formulario (factura del proveedor) |
@@ -625,7 +622,7 @@ curl -X POST \
 | `404` | `PURCHASE.NOT_FOUND` | La empresa no existe, el usuario no es miembro o la sucursal es de otra empresa | Volver a leer el contexto operativo |
 | `409` | `PURCHASE.DUPLICATE_PRESENTATION_IN_PURCHASE` | La misma presentación aparece en dos líneas | Agrupar la cantidad en una sola línea |
 | `409` | `PURCHASE.REFERENCES_NOT_ELIGIBLE` | Una referencia existe pero no es apta; `errors[].code`: los motivos por los que no se pudo adoptar una presentación global en `lines[i].global_product_presentation_id` (`NOT_ELIGIBLE`, `GLOBAL_INACTIVE`, `COMPANY_PRODUCT_INACTIVE`, `DUPLICATE_INTERNAL_CODE`, `DUPLICATE_SKU`, `PRODUCT_REJECTED`, `DEPENDENCY_UNAVAILABLE`), `COMPANY_INACTIVE`, `BRANCH_INACTIVE`, `ORGANIZATION_IDENTITY_INACTIVE` (la organización del proveedor no está activa en Party Identity), `ORGANIZATION_IDENTIFICATION_MISSING`, `PAYMENT_CONDITION_INACTIVE`, `PAYMENT_CONDITION_NOT_VALID_ON_DATE`, `PAYMENT_CONDITION_CURRENCY_MISMATCH`, `PAYMENT_CONDITION_TYPE_INACTIVE`, `PAYMENT_CONDITION_NOT_AVAILABLE`, `PAYMENT_METHOD_INACTIVE`, `PRODUCT_INACTIVE`, `PRODUCT_NOT_PURCHASABLE`, `PRODUCT_NOT_INVENTORY_CONTROLLED`, `PRESENTATION_INACTIVE`, `PRESENTATION_NOT_PURCHASABLE`, `SUPPLIER_PRODUCT_INACTIVE` | Mostrar cada error junto a su campo (`field`, `line_number`) y elegir otra referencia |
-| `422` | `PURCHASE.VALIDATION_ERROR` | Formato o referencia inexistente; `errors[].code`: los de formato de las convenciones y `SUPPLIER_REQUIRED` (falta el proveedor o vienen `company_supplier_id` y `organization_identity_id` a la vez), `SELF_RELATIONSHIP_NOT_ALLOWED` (la organización es la de la propia empresa), `BRANCH_NOT_FOUND`, `OPERATION_DATE_IN_FUTURE`, `SUPPLIER_NOT_FOUND`, `ORGANIZATION_IDENTITY_NOT_FOUND`, `PAYMENT_CONDITION_NOT_FOUND`, `PAYMENT_CONDITION_OF_OTHER_SUPPLIER`, `PAYMENT_CONDITION_TYPE_NOT_FOUND`, `PAYMENT_METHOD_REQUIRED`, `PAYMENT_METHOD_NOT_FOUND`, `COMPANY_PRODUCT_NOT_FOUND`, `PRESENTATION_REQUIRED` (falta la presentación o se mezclan los ids de la empresa con `global_product_presentation_id`), `GLOBAL_NOT_FOUND` y `PRODUCT_MISMATCH` (presentación global inexistente o de otro producto), `PRESENTATION_NOT_FOUND`, `PRESENTATION_OF_OTHER_PRODUCT`, `SUPPLIER_PRODUCT_NOT_FOUND`, `SUPPLIER_PRODUCT_MISMATCH`, `BASE_QUANTITY_PRECISION`, `PURCHASE_TAX_REQUIRED` (línea con `tax_percentage: null`, `field` `lines[0].tax_percentage`; sin el campo, `REQUIRED` en `lines[0].tax_percentage`) | Corregir el formulario según `errors[]` |
+| `422` | `PURCHASE.VALIDATION_ERROR` | Formato o referencia inexistente; `errors[].code`: los de formato de las convenciones y `SUPPLIER_REQUIRED` (falta el proveedor o vienen `company_supplier_id` y `organization_identity_id` a la vez), `SELF_RELATIONSHIP_NOT_ALLOWED` (la organización es la de la propia empresa), `BRANCH_NOT_FOUND`, `OPERATION_DATE_IN_FUTURE`, `SUPPLIER_NOT_FOUND`, `ORGANIZATION_IDENTITY_NOT_FOUND`, `PAYMENT_CONDITION_NOT_FOUND`, `PAYMENT_CONDITION_OF_OTHER_SUPPLIER`, `PAYMENT_CONDITION_TYPE_NOT_FOUND`, `PAYMENT_METHOD_REQUIRED`, `PAYMENT_METHOD_NOT_FOUND`, `COMPANY_PRODUCT_NOT_FOUND`, `PRESENTATION_REQUIRED` (falta la presentación —«Envíe company_product_presentation_id o global_product_presentation_id.»— o se mezcla un id de la empresa con `global_product_presentation_id`), `GLOBAL_NOT_FOUND` y `PRODUCT_MISMATCH` (presentación global inexistente o de otro producto), `PRESENTATION_NOT_FOUND`, `PRESENTATION_OF_OTHER_PRODUCT`, `SUPPLIER_PRODUCT_NOT_FOUND`, `SUPPLIER_PRODUCT_MISMATCH`, `BASE_QUANTITY_PRECISION`, `PURCHASE_TAX_REQUIRED` (línea con `tax_percentage: null`, `field` `lines[0].tax_percentage`; sin el campo, `REQUIRED` en `lines[0].tax_percentage`) | Corregir el formulario según `errors[]` |
 | `400` | `PURCHASE.MALFORMED_BODY` | El cuerpo no es JSON válido | Error de programación del cliente |
 | `503` | `PURCHASE.DEPENDENCY_UNAVAILABLE` | Operational Context, Commercial Relationship, Party Identity, Payment Reference, Product Catalog o la base no responden (`dependency` indica cuál). También si la cuenta técnica de Purchase no tiene `perm:commercial-relationship:company_suppliers:ensure` (proveedor) o `perm:commercial-relationship:company_product_presentations:ensure` (presentación global) en Keycloak | Reintentar más tarde; la compra no se guardó (el proveedor o lo adoptado pudo quedar guardado: ver `rollback`) |
 
@@ -695,7 +692,6 @@ curl -X POST \
   -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72",
     "company_product_presentation_id": "b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
     "supplier_product_id": null,
     "quantity": "5",
@@ -725,7 +721,6 @@ curl -X POST \
 
 ```json
 {
-  "company_product_id": "f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72",
   "company_product_presentation_id": "b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
   "supplier_product_id": null,
   "quantity": "5",
@@ -738,8 +733,8 @@ curl -X POST \
 
 | Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
 |---|---|---|---|---|---|
-| `company_product_id` | UUID | Sí | Producto `ACTIVE`, comprable y con control de inventario | `f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72` | `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
-| `company_product_presentation_id` | UUID | Sí | Presentación `ACTIVE` y comprable del mismo producto, no usada en otra línea de la compra | `b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94` | `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `company_product_id` | UUID | No; se deriva de `company_product_presentation_id` | Si se envía, debe ser el producto de la presentación (si no, `422 PRESENTATION_OF_OTHER_PRODUCT`); producto `ACTIVE`, comprable y con control de inventario | `f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72` | `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_id](../parametros/company-product-id.md) |
+| `company_product_presentation_id` | UUID | Sí (o `global_product_presentation_id`) | Presentación `ACTIVE` y comprable de la empresa, no usada en otra línea de la compra; de ella sale el producto (inexistente → `422 PRESENTATION_NOT_FOUND`) | `b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94` | `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (lista las presentaciones comprables; errores en §2) · guía [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
 | `supplier_product_id` | UUID \| null | No; acepta `null` | Producto de proveedor `ACTIVE` del mismo proveedor, producto y presentación | `null` | `items[].id` de `GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/supplier-products?company_supplier_id={company_supplier_id}` (lista los productos que suministra el proveedor; permiso `perm:commercial-relationship:supplier_products:read`; errores `404 NOT_FOUND` sin membresía y `422 VALIDATION_ERROR` por filtros inválidos; ficha [CR 34](../servicios/commercial-relationship.md#34-get-companiescompany_idsupplier-products)) |
 | `quantity` | decimal (texto o número) | Sí | Cantidad de presentaciones; > 0, hasta 4 decimales | `5` | Formulario |
 | `unit_cost` | decimal (texto o número) | Sí | Costo por presentación sin impuesto; > 0, hasta 4 decimales | `48000` | Formulario (factura del proveedor) |
@@ -936,7 +931,6 @@ curl -X PUT \
   -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72",
     "company_product_presentation_id": "b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
     "supplier_product_id": null,
     "quantity": "6",
@@ -966,7 +960,6 @@ curl -X PUT \
 
 ```json
 {
-  "company_product_id": "f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72",
   "company_product_presentation_id": "b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94",
   "supplier_product_id": null,
   "quantity": "6",
@@ -978,8 +971,8 @@ curl -X PUT \
 
 | Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
 |---|---|---|---|---|---|
-| `company_product_id` | UUID | No; no admite `null` | Producto de la línea (se puede cambiar) | `f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72` | `lines[].company_product_id` de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) o `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (errores en sus secciones) |
-| `company_product_presentation_id` | UUID | No; no admite `null` | Presentación del mismo producto, no usada en otra línea | `b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94` | `lines[].company_product_presentation_id` de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) o `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (errores en sus secciones) |
+| `company_product_id` | UUID | No; no admite `null` | Producto de la línea; casi nunca hace falta: si cambia la presentación sin él, se recalcula desde la nueva presentación. Si se envía con la presentación, debe ser el suyo (`422 PRESENTATION_OF_OTHER_PRODUCT`) | `f4a5b6c7-d8e9-4f0a-9b1c-2d3e4f5a6b72` | `lines[].company_product_id` de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) o `items[].company_product_id` de la [API 2](#2-buscar-las-presentaciones-comprables) (errores en sus secciones) |
+| `company_product_presentation_id` | UUID | No; no admite `null` | Presentación de la empresa no usada en otra línea; sin `company_product_id`, el producto de la línea pasa a ser el de esta presentación (inexistente → `422 PRESENTATION_NOT_FOUND`) | `b6c7d8e9-f0a1-4b2c-9d3e-4f5a6b7c8d94` | `lines[].company_product_presentation_id` de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) o `items[].id` de la [API 2](#2-buscar-las-presentaciones-comprables) (errores en sus secciones) |
 | `supplier_product_id` | UUID \| null | No; `null` lo quita | Producto de proveedor; si se omite, se conserva | `null` | `lines[].supplier_product_id` de la [API 8](#8-consultar-la-compra-con-impuestos-y-totales) (errores en §8) |
 | `quantity` | decimal (texto o número) | No; no admite `null` | Nueva cantidad; > 0, hasta 4 decimales | `6` | Formulario |
 | `unit_cost` | decimal (texto o número) | No; no admite `null` | Costo por presentación sin impuesto; > 0, hasta 4 decimales | `48000` | Formulario |

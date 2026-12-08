@@ -212,9 +212,9 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
 | `supplier_document_number` | string \| null | No | 1–100 | Factura del proveedor |
 | `observations` | string \| null | No | ≤ 2000 | — |
 | `lines[]` | array | No | Máx. 100 (`LINES_LIMIT_EXCEEDED`); una presentación a lo sumo en una línea | — |
-| `lines[].company_product_id` | UUID | Con la presentación de la empresa | Producto `ACTIVE`, comprable, con control de inventario | [company_product_id](../parametros/company-product-id.md) |
-| `lines[].company_product_presentation_id` | UUID | Una de las dos formas | Presentación `ACTIVE` y comprable del mismo producto | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
-| `lines[].global_product_presentation_id` | UUID | Una de las dos formas | Presentación del catálogo global; la compra la adopta en la empresa (con su producto) si aún no la tiene. Va **sola**, sin `company_product_id` ni `company_product_presentation_id`; mezclar las dos formas, o enviar solo una de las de la empresa → `422 PRESENTATION_REQUIRED` | `GET /products/{id}/presentations` en Product Catalog |
+| `lines[].company_product_id` | UUID | No | Opcional: se deriva de `company_product_presentation_id`. Si llega, debe ser el de la presentación (si no, `422 PRESENTATION_OF_OTHER_PRODUCT` en `lines[i].company_product_presentation_id`); producto `ACTIVE`, comprable, con control de inventario. No va con `global_product_presentation_id` | [company_product_id](../parametros/company-product-id.md) |
+| `lines[].company_product_presentation_id` | UUID | Una de las dos formas | Presentación `ACTIVE` y comprable de la empresa; de ella sale el producto de la línea. Inexistente o de otra empresa → `422 PRESENTATION_NOT_FOUND` | [company_product_presentation_id](../parametros/company-product-presentation-id.md) |
+| `lines[].global_product_presentation_id` | UUID | Una de las dos formas | Presentación del catálogo global; la compra la adopta en la empresa (con su producto) si aún no la tiene. Va **sola**, sin `company_product_id` ni `company_product_presentation_id`; mezclarla con alguno de ellos, o no enviar ninguna presentación → `422 PRESENTATION_REQUIRED` («Envíe company_product_presentation_id o global_product_presentation_id.») | `GET /products/{id}/presentations` en Product Catalog |
 | `lines[].supplier_product_id` | UUID \| null | No | Producto del proveedor, del mismo proveedor y producto | `supplier-products` en Commercial Relationship |
 | `lines[].quantity` | number \| string | Sí | > 0, hasta 4 decimales | — |
 | `lines[].unit_cost` | number \| string | Sí | > 0 por presentación; el costo por unidad base resultante debe ser > 0 (`BASE_UNIT_COST_NOT_POSITIVE`) | — |
@@ -232,7 +232,6 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
   "supplier_document_number": "FV-8891",
   "lines": [
     {
-      "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
       "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
       "quantity": "10",
       "unit_cost": "50000.00",
@@ -256,7 +255,6 @@ curl -sS -X POST 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e840
     "supplier_document_number": "FV-8891",
     "lines": [
       {
-        "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
         "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
         "quantity": "10",
         "unit_cost": "50000.00",
@@ -784,7 +782,6 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 
 ```json
 {
-  "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
   "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
   "supplier_product_id": null,
   "quantity": "5",
@@ -802,7 +799,6 @@ curl -sS -X POST 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e840
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
     "supplier_product_id": null,
     "quantity": "5",
@@ -957,7 +953,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id` y `version` (opcional). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
+`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id` y `version` (opcional). Si cambia `company_product_presentation_id` sin `company_product_id`, el producto de la línea se recalcula desde la presentación nueva (si llegan los dos y no coinciden → `422 PRESENTATION_OF_OTHER_PRODUCT`). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -966,7 +962,6 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
   -H "Authorization: Bearer $ACCESS_TOKEN" \
   -H 'Content-Type: application/json' \
   -d '{
-    "company_product_id": "e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61",
     "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
     "quantity": "2",
     "unit_cost": "500.00",
