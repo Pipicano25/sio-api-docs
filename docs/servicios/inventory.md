@@ -1977,7 +1977,7 @@ Una sola consulta agregada sobre saldos y políticas, sin límite de productos y
 
 | Parámetro | Tipo | Obligatorio | Validación |
 |---|---|---|---|
-| `from`, `to` | date-time **con zona horaria** | Sí | Período `[from, to)` de hasta 366 días |
+| `from`, `to` | date-time **con zona horaria** | Sí | Período `[from, to)` de hasta 1 096 días |
 | `company_product_id` | UUID, repetible | No | Máx. 100 |
 | `page`, `page_size` | integer | No | 1–100 |
 

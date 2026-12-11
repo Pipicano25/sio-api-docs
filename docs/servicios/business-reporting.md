@@ -54,7 +54,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 | `company_id` | ruta | UUID | Sí | Membresía `ACTIVE` | [company_id](../parametros/company-id.md) |
 | `branch_id` | ruta (rutas por sucursal) o query repetible (rutas de empresa; máx. 100) | UUID | Según la ruta | De la empresa | [branch_id](../parametros/branch-id.md) |
 | `date_from` | query | date `YYYY-MM-DD` | Sí | — | — |
-| `date_to` | query | date `YYYY-MM-DD` | Sí | ≥ `date_from` (`INVALID_DATE_RANGE`); período ≤ 366 días (`PERIOD_TOO_LONG`); no posterior a hoy en la zona horaria de la empresa (`DATE_IN_FUTURE`) | — |
+| `date_to` | query | date `YYYY-MM-DD` | Sí | ≥ `date_from` (`INVALID_DATE_RANGE`); período ≤ 1 096 días (`PERIOD_TOO_LONG`); no posterior a hoy en la zona horaria de la empresa (`DATE_IN_FUTURE`) | — |
 | `format` | query | `json` \| `csv` | No (`json`) | — | — |
 | `bom` | query | boolean | No (`true`) | Solo afecta a CSV: antepone la marca de orden de bytes UTF-8 para Excel | — |
 
@@ -599,7 +599,7 @@ Ejemplo de respuesta `200` (`StockEvolutionReportOut`; valores ilustrativos):
 |---|---|---|
 | `403 BUSINESS_REPORTING.FORBIDDEN` | Falta el permiso del reporte **o** el permiso de lectura del servicio propietario | Comprobar ambos permisos en el token |
 | `404 BUSINESS_REPORTING.NOT_FOUND` | Empresa inexistente, sin membresía `ACTIVE`, o `branch_id` de otra empresa | Validar `company_id` y `branch_id` con `/me/operational-context` |
-| `422` `INVALID_DATE_RANGE` / `PERIOD_TOO_LONG` / `DATE_IN_FUTURE` | Período inválido (orden, más de 366 días, fecha final futura) | Corregir fechas; el «hoy» se calcula en la zona horaria de la empresa |
+| `422` `INVALID_DATE_RANGE` / `PERIOD_TOO_LONG` / `DATE_IN_FUTURE` | Período inválido (orden, más de 1 096 días, fecha final futura) | Corregir fechas; el «hoy» se calcula en la zona horaria de la empresa |
 | `422` por `branch_id` en ruta de sucursal | Se envió `branch_id` por consulta en una ruta `/branches/{branch_id}/…` | Quitar el parámetro |
 | `422` por CSV | Más de 50 000 filas | Acotar el período o filtrar |
 | `503 BUSINESS_REPORTING.DEPENDENCY_UNAVAILABLE` | Un servicio no respondió a tiempo (10 s JSON, 120 s CSV), respondió algo inválido o falló la identidad de existencias | Reintentar; no hay reportes parciales |

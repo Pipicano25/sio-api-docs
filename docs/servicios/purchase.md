@@ -156,6 +156,7 @@ Los nombres visibles de usuarios salen de `contract.v1_application_users`; el c�
 | `supplier_product_id` → `supplier_product_description`, `supplier_lead_time_snapshot_hours` | UUID \| null, string \| null | Producto del proveedor en Commercial Relationship (`supplier-products`), si se indicó; `Producto del proveedor para <producto> (<presentación>)` y su plazo de entrega congelado |
 | `base_quantity_factor_snapshot`, `unit_code_snapshot` | string | Factor y unidad base congelados |
 | `quantity`, `unit_cost`, `discount_amount`, `tax_amount`, `subtotal`, `total` | string | Importes de la línea |
+| `expiry_date` | date \| null | Fecha de vencimiento del producto recibido (`AAAA-MM-DD`); `null` si no se registró |
 | `tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen: `LINE_OVERRIDE` en toda línea nueva; `PRODUCT_DEFAULT` o `null` solo en líneas guardadas antes de que la tasa fuera obligatoria |
 | `warnings` | array<string> | Avisos no bloqueantes de la línea (por ejemplo presentación sin política de ganancia) |
 | `base_quantity`, `inventory_unit_cost` | string | Cantidad y costo por unidad base enviados a Inventory |
@@ -219,6 +220,7 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
 | `lines[].quantity` | number \| string | Sí | > 0, hasta 4 decimales | — |
 | `lines[].unit_cost` | number \| string | Sí | > 0 por presentación; el costo por unidad base resultante debe ser > 0 (`BASE_UNIT_COST_NOT_POSITIVE`) | — |
 | `lines[].discount_amount` | number \| string | No (0) | ≥ 0 | — |
+| `lines[].expiry_date` | date \| null | No | Fecha válida `AAAA-MM-DD` (si no, `422`); opcional, para productos que vencen | Empaque del producto |
 | `lines[].tax_percentage` | string \| number | Sí | 0 a 100, hasta 4 decimales (`TAX_PERCENTAGE_OUT_OF_RANGE`); `0` es válido; sin el campo → `422 REQUIRED`; `null` → `422 PURCHASE_TAX_REQUIRED` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 
 `tax_amount` **no** se acepta (`422 UNKNOWN_FIELD`): lo calcula el servidor.
@@ -953,7 +955,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id` y `version` (opcional). Si cambia `company_product_presentation_id` sin `company_product_id`, el producto de la línea se recalcula desde la presentación nueva (si llegan los dos y no coinciden → `422 PRESENTATION_OF_OTHER_PRODUCT`). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
+`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id`, `expiry_date` (fecha de vencimiento; `null` la borra) y `version` (opcional). Si cambia `company_product_presentation_id` sin `company_product_id`, el producto de la línea se recalcula desde la presentación nueva (si llegan los dos y no coinciden → `422 PRESENTATION_OF_OTHER_PRODUCT`). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -1937,7 +1939,7 @@ Ejemplo de respuesta `200` (`SequenceResponse`; valores ilustrativos):
 
 | Parámetro | Tipo | Obligatorio | Validación |
 |---|---|---|---|
-| `date_from`, `date_to` | date | Sí | Inclusivas; `to` ≥ `from`; ≤ 366 días |
+| `date_from`, `date_to` | date | Sí | Inclusivas; `to` ≥ `from`; ≤ 1 096 días |
 | `branch_id` | UUID, repetible | No | Máx. 100 |
 | `category` | repetible | No | `RECEIVED`, `PENDING_RECEIPT`, `CANCELLED` (máx. 3) |
 | `page`, `page_size` | integer | No | `page_size` 1–100, por defecto **50** |

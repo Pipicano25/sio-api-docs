@@ -26,7 +26,7 @@ Orden habitual: el usuario elige la empresa y, opcionalmente, la sucursal en el 
 Convenciones de todo el módulo:
 
 - `TU_ACCESS_TOKEN` es el Access Token de [Acceso y contexto operativo](acceso-y-contexto-operativo.md); los UUID son ficticios.
-- **Período.** `date_from` y `date_to` son obligatorios, en formato `AAAA-MM-DD`, ambos incluidos. Verificado en el código: `date_to` no puede ser anterior a `date_from` (`422`, código `INVALID_DATE_RANGE`), el período no puede superar 366 días (`PERIOD_TOO_LONG`) y `date_to` no puede ser posterior a «hoy» calculado en la zona horaria de la empresa (`DATE_IN_FUTURE`). Las ventas y compras se filtran por su fecha de operación (`operation_date`); las existencias por el instante del movimiento (`created_at`), contando los días en la zona horaria de la sucursal o de la empresa.
+- **Período.** `date_from` y `date_to` son obligatorios, en formato `AAAA-MM-DD`, ambos incluidos. Verificado en el código: `date_to` no puede ser anterior a `date_from` (`422`, código `INVALID_DATE_RANGE`), el período no puede superar 1 096 días (`PERIOD_TOO_LONG`) y `date_to` no puede ser posterior a «hoy» calculado en la zona horaria de la empresa (`DATE_IN_FUTURE`). Las ventas y compras se filtran por su fecha de operación (`operation_date`); las existencias por el instante del movimiento (`created_at`), contando los días en la zona horaria de la sucursal o de la empresa.
 - **Parámetros estrictos.** Los parámetros de consulta se validan con modelo estricto: un parámetro desconocido, un valor fuera de rango o un formato inválido responde `422 BUSINESS_REPORTING.VALIDATION_ERROR` con `errors[]` (`field`, `message`, `code`: `REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD` o los códigos de período anteriores). En las rutas por sucursal no se admite `branch_id` por consulta (`422`).
 - **Exportar a CSV.** Todos los reportes aceptan `format=csv` (por defecto `json`). La respuesta es `200` con `Content-Type: text/csv; charset=utf-8` y `Content-Disposition: attachment; filename="<reporte>-<company_id>-<date_from>-<date_to>.csv"` (las rutas por sucursal añaden `-<branch_id>` al nombre del reporte). Separador coma, misma información que el JSON, con filas `TOTAL` al final cuando el JSON trae `totals`. `bom=true` (por defecto) antepone la marca de orden de bytes para que Excel abra el archivo en UTF-8; `bom=false` la omite. En compras y existencias el CSV incluye **todas las páginas** (ignora `page` y `page_size`), hasta 50 000 filas; si el reporte tiene más, `422` con código `CSV_TOO_LARGE`. Ejemplo:
 
@@ -80,7 +80,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking: cantidad en unidad base o importe vendido | Uno de: `quantity` (por defecto), `amount`; p. ej. `amount` | `&rank_by=amount` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos del ranking | Entero de `1` a `100`; p. ej. `10` | `&limit=10` | Interfaz |
 | `include_presentations` | boolean | No; por defecto `false` | Añade a cada producto el desglose `presentations[]` | Booleano: `true` o `false`; p. ej. `true` | `&include_presentations=true` | Interfaz |
@@ -169,7 +169,7 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | HTTP | Código | Motivo | Qué debe hacer el frontend |
 |---|---|---|---|
 | `404` | `BUSINESS_REPORTING.NOT_FOUND` | La empresa no existe, el usuario no tiene membresía `ACTIVE` o algún `branch_id` no es de la empresa | Volver a leer el contexto operativo; no distinguir entre «no existe» y «sin acceso» |
-| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`errors[].code` `INVALID_DATE_RANGE`, `PERIOD_TOO_LONG`, `DATE_IN_FUTURE`) | `date_to` anterior a `date_from`, período mayor de 366 días o `date_to` posterior a hoy en la zona horaria de la empresa | Corregir el período y mostrar `errors[].message` junto al selector de fechas |
+| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`errors[].code` `INVALID_DATE_RANGE`, `PERIOD_TOO_LONG`, `DATE_IN_FUTURE`) | `date_to` anterior a `date_from`, período mayor de 1 096 días o `date_to` posterior a hoy en la zona horaria de la empresa | Corregir el período y mostrar `errors[].message` junto al selector de fechas |
 | `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`) | Falta `date_from` o `date_to`, fecha mal formada, `rank_by` fuera de la enumeración, `limit` fuera de 1–100, más de 100 `branch_id`, UUID inválido o parámetro desconocido | Corregir la solicitud |
 | `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`INVALID_TIMEZONE`) | La zona horaria configurada en la empresa no es válida | Informar al administrador de la empresa |
 | `403` | `BUSINESS_REPORTING.FORBIDDEN` | Falta `perm:business-reporting:top_selling_products:read` o `perm:sales:sales:read` | Mostrar que faltan permisos y el `trace_id` |
@@ -189,7 +189,7 @@ Ejemplo de `422` por período:
   "errors": [
     {
       "field": "date_to",
-      "message": "El período no puede superar 366 días.",
+      "message": "El período no puede superar 1096 días.",
       "code": "PERIOD_TOO_LONG"
     }
   ]
@@ -247,7 +247,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking | Uno de: `quantity` (por defecto), `amount`; p. ej. `quantity` | `&rank_by=quantity` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos | Entero de `1` a `100`; p. ej. `20` | `&limit=20` | Interfaz |
 | `include_presentations` | boolean | No; por defecto `false` | Añade el desglose `presentations[]` | Booleano: `true` o `false`; p. ej. `false` | `&include_presentations=false` | Interfaz |
@@ -360,7 +360,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `branch_id` | UUID, repetible (≤ 100) | No | Compara solo esas sucursales; sin él, todas las `ACTIVE` de la empresa | UUID de una sucursal de la empresa, repetido por cada sucursal; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (una vez por sucursal) | `branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) (devuelve las empresas y sucursales del usuario; sus errores están en esa sección) o `items[].id` de la [API 6 de Administración empresarial](administracion-empresarial.md#6-consultar-las-sucursales-de-una-empresa) (lista las sucursales de la empresa; errores en esa sección) · guía [branch_id](../parametros/branch-id.md) |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `csv` | `&format=csv` | Interfaz |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
@@ -475,7 +475,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `json` | `&format=json` | Interfaz |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
 
@@ -567,7 +567,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `category` | enumeración, repetible (≤ 3) | No; por defecto las tres | Categorías a incluir | Uno o varios de: `RECEIVED`, `PENDING_RECEIPT`, `CANCELLED`; p. ej. `RECEIVED` | `&category=RECEIVED` (una vez por categoría: `&category=RECEIVED&category=PENDING_RECEIPT`) | Interfaz (casillas de categoría) |
 | `page` | integer ≥ 1 | No; por defecto `1` | Página (se ignora con `csv`) | Entero desde `1`; p. ej. `1` | `&page=1` | Interfaz |
 | `page_size` | integer 1–100 | No; por defecto `50` | Compras por página (se ignora con `csv`) | Entero de `1` a `100`; p. ej. `50` | `&page_size=50` | Interfaz |
@@ -734,7 +734,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `category` | enumeración, repetible (≤ 3) | No; por defecto las tres | Categorías a incluir | Uno o varios de: `RECEIVED`, `PENDING_RECEIPT`, `CANCELLED`; p. ej. `PENDING_RECEIPT` | `&category=PENDING_RECEIPT` (una vez por categoría) | Interfaz |
 | `page` | integer ≥ 1 | No; por defecto `1` | Página (se ignora con `csv`) | Entero desde `1`; p. ej. `1` | `&page=1` | Interfaz |
 | `page_size` | integer 1–100 | No; por defecto `50` | Compras por página (se ignora con `csv`) | Entero de `1` a `100`; p. ej. `50` | `&page_size=50` | Interfaz |
@@ -855,7 +855,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `company_product_id` | UUID, repetible (≤ 100) | No | Limita el reporte a esos productos de la empresa; sin él, todos los que tuvieron existencias o movimientos | UUID de un producto de la empresa, repetido por cada producto; p. ej. `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `&company_product_id=e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` (una vez por producto) | `items[].company_product_id` de la [API 1](#1-productos-más-vendidos-de-la-empresa) (ranking de productos vendidos; errores en §1) o `items[].id` de `GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-products` (lista los productos adoptados por la empresa, permiso `perm:commercial-relationship:company_products:read`; qué hace y sus errores en [Productos y precios](productos-y-precios.md) y en la ficha [CR 3](../servicios/commercial-relationship.md#3-get-companiescompany_idcompany-products)) · guía [company_product_id](../parametros/company-product-id.md) |
 | `page` | integer ≥ 1 | No; por defecto `1` | Página (se ignora con `csv`) | Entero desde `1`; p. ej. `1` | `&page=1` | Interfaz |
 | `page_size` | integer 1–100 | No; por defecto `50` | Productos por página (se ignora con `csv`) | Entero de `1` a `100`; p. ej. `50` | `&page_size=50` | Interfaz |
@@ -1004,7 +1004,7 @@ curl -X GET \
 | Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
 |---|---|---|---|---|---|---|
 | `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-10-01` | `?date_from=2026-10-01` | Selector de fechas de la interfaz |
-| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 366 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `company_product_id` | UUID, repetible (≤ 100) | No | Limita el reporte a esos productos | UUID de un producto de la empresa, repetido por cada producto; p. ej. `e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` | `&company_product_id=e3f4a5b6-c7d8-4e9f-8a0b-1c2d3e4f5a61` (una vez por producto) | `items[].company_product_id` de la [API 2](#2-productos-más-vendidos-de-una-sucursal) (ranking de productos vendidos en la sucursal; errores en §2) o `items[].id` de `GET https://sio-commercial-relationship-dev.onrender.com/api/v1/companies/{company_id}/company-products` (lista los productos adoptados por la empresa, permiso `perm:commercial-relationship:company_products:read`; qué hace y sus errores en [Productos y precios](productos-y-precios.md) y en la ficha [CR 3](../servicios/commercial-relationship.md#3-get-companiescompany_idcompany-products)) · guía [company_product_id](../parametros/company-product-id.md) |
 | `page` | integer ≥ 1 | No; por defecto `1` | Página (se ignora con `csv`) | Entero desde `1`; p. ej. `1` | `&page=1` | Interfaz |
 | `page_size` | integer 1–100 | No; por defecto `50` | Productos por página (se ignora con `csv`) | Entero de `1` a `100`; p. ej. `50` | `&page_size=50` | Interfaz |

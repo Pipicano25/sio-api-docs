@@ -135,8 +135,8 @@ Cada `*_id` va seguido, en el JSON, del campo o los campos que dicen qué es. Lo
 | `has_unknown_cost` | boolean \| null | Solo con `read-profitability`: alguna línea sin costo conocido |
 | `inventory_operation_id` | UUID \| null | Salida aplicada en Inventory |
 | `inventory_operation_description` | string \| null | `Salida del inventario por la venta` cuando hay salida; si no, `null` |
-| `created_by_user_id` | UUID | `application_user_id` del vendedor |
-| `created_by_name` | string \| null | Nombre visible del vendedor (Operational Context); leído al responder |
+| `created_by_user_id` | UUID \| null | `application_user_id` del vendedor: quien registró la venta en SIO o, en una venta importada, el vendedor del ERP si su cédula existe en SIO (si no, `null`) |
+| `created_by_name` | string \| null | Nombre visible del vendedor (Operational Context), leído al responder; en una venta importada cuyo vendedor no tiene usuario en SIO, el nombre copiado del ERP |
 | `cancelled_by_user_id` | UUID \| null | `application_user_id` de quien anuló |
 | `cancelled_by_name` | string \| null | Nombre visible de quien anuló (Operational Context); leído al responder |
 | `cancelled_at`, `cancellation_reason` | — | Datos de anulación |
@@ -1725,7 +1725,7 @@ Ejemplo de respuesta `200` (`SequenceResponse`; valores ilustrativos):
 
 | Parámetro | Tipo | Obligatorio | Validación |
 |---|---|---|---|
-| `date_from`, `date_to` | date | Sí | `date_to` ≥ `date_from` (`INVALID_DATE_RANGE`); ≤ 366 días (`PERIOD_TOO_LONG`) |
+| `date_from`, `date_to` | date | Sí | `date_to` ≥ `date_from` (`INVALID_DATE_RANGE`); ≤ 1 096 días (`PERIOD_TOO_LONG`) |
 | `branch_id` | UUID, repetible | No | Máx. 100; sin él, toda la empresa |
 | `order_by` | `quantity_base` \| `amount` | No (`quantity_base`) | — |
 | `limit` | integer | No (20) | 1–100 |
