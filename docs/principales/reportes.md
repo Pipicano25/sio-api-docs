@@ -20,10 +20,11 @@ Servicio implicado: [Business Reporting](../servicios/business-reporting.md). Bu
 | 8 | Evolución de existencias de una sucursal | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/branches/{branch_id}/reports/stock-evolution` | `perm:business-reporting:stock_evolution:read` **y** `perm:inventory:stock_evolution:read` | [BR 10](../servicios/business-reporting.md#10-get-companiescompany_idbranchesbranch_idreportsstock-evolution) |
 | 9 | Ventas mes a mes | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-month` | `perm:business-reporting:top_selling_products:read` **y** `perm:sales:sales:read` | [BR 11](../servicios/business-reporting.md#11-get-companiescompany_idreportssales-by-month) |
 | 10 | Compras mes a mes | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/purchases-by-month` | `perm:business-reporting:purchases:read` **y** `perm:purchase:purchases:read` | [BR 12](../servicios/business-reporting.md#12-get-companiescompany_idreportspurchases-by-month) |
+| 11 | Ventas por empleado mes a mes | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-employee` | `perm:business-reporting:sales_by_employee:read` **y** `perm:sales:sales:read` | [BR 13](../servicios/business-reporting.md#13-get-companiescompany_idreportssales-by-employee) |
 
-Operaciones relacionadas que no se consideran principales: las comprobaciones de salud del servicio (BR 1 y 2, sin token) y las agregaciones internas de Sales (`sales-aggregates/by-product`, `by-branch`), Purchase (`purchase-reports/period`, `purchase-aggregates/by-product`) e Inventory (`stock-evolution`), que son las fuentes de estos reportes y no se consumen desde el frontend. Las consultas operativas de inventario (existencias actuales, productos bajo el mínimo, indicadores del tablero) son de Product Inventory Query y están en [Inventario](inventario.md); completan la vista gerencial pero no son reportes de Business Reporting.
+Operaciones relacionadas que no se consideran principales: las comprobaciones de salud del servicio (BR 1 y 2, sin token) y las agregaciones internas de Sales (`sales-aggregates/by-product`, `by-branch`, `by-seller`), Purchase (`purchase-reports/period`, `purchase-aggregates/by-product`) e Inventory (`stock-evolution`), que son las fuentes de estos reportes y no se consumen desde el frontend. Las consultas operativas de inventario (existencias actuales, productos bajo el mínimo, indicadores del tablero) son de Product Inventory Query y están en [Inventario](inventario.md); completan la vista gerencial pero no son reportes de Business Reporting.
 
-Orden habitual: el usuario elige la empresa y, opcionalmente, la sucursal en el contexto operativo ([API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario)), fija el período y llama al reporte de la empresa ([API 1](#1-productos-más-vendidos-de-la-empresa), [3](#3-ventas-por-sucursal-comparativo), [5](#5-compras-del-período-de-la-empresa) o [7](#7-evolución-de-existencias-consolidada-de-la-empresa)) o al de una sola sucursal ([API 2](#2-productos-más-vendidos-de-una-sucursal), [4](#4-ventas-de-una-sucursal), [6](#6-compras-del-período-de-una-sucursal) u [8](#8-evolución-de-existencias-de-una-sucursal)); para exportar repite la misma llamada con `format=csv`. Para ver la evolución de un año mes por mes, [API 9](#9-ventas-mes-a-mes) (ventas) o [10](#10-compras-mes-a-mes) (compras).
+Orden habitual: el usuario elige la empresa y, opcionalmente, la sucursal en el contexto operativo ([API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario)), fija el período y llama al reporte de la empresa ([API 1](#1-productos-más-vendidos-de-la-empresa), [3](#3-ventas-por-sucursal-comparativo), [5](#5-compras-del-período-de-la-empresa) o [7](#7-evolución-de-existencias-consolidada-de-la-empresa)) o al de una sola sucursal ([API 2](#2-productos-más-vendidos-de-una-sucursal), [4](#4-ventas-de-una-sucursal), [6](#6-compras-del-período-de-una-sucursal) u [8](#8-evolución-de-existencias-de-una-sucursal)); para exportar repite la misma llamada con `format=csv`. Para ver la evolución de un año mes por mes, [API 9](#9-ventas-mes-a-mes) (ventas) o [10](#10-compras-mes-a-mes) (compras); para el desempeño de cada vendedor, [API 11](#11-ventas-por-empleado-mes-a-mes) (solo administración).
 
 Convenciones de todo el módulo:
 
@@ -1314,11 +1315,207 @@ El CSV tiene las mismas columnas que el de la API 9, con `Compras` en lugar de `
 
 ---
 
+## 11. Ventas por empleado mes a mes
+
+**Método:** `GET`
+**URL:** `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-employee`
+**Permiso requerido:** `perm:business-reporting:sales_by_employee:read` **y** `perm:sales:sales:read` (solo `admin` y `superadmin`)
+
+### ¿Qué hace esta API?
+
+Muestra, mes por mes, el ranking de empleados por **número de ventas**: quién vendió más veces, cuánto dinero (neto sin impuestos y total con impuestos), su ticket promedio, qué parte de las ventas del mes hizo, sus productos más vendidos (10 por defecto) con sus presentaciones y, por cada sucursal donde vendió, sus ventas allí y los productos que más vendió en esa sucursal. Al final trae el ranking del período completo, que no es la suma de los meses.
+
+Efectos verificados en el código: solo ventas `CONFIRMED` por `operation_date`. El empleado es el vendedor de la venta o, si no tiene, quien la registró; si la venta no tiene ninguno de los dos, se agrupa por el nombre guardado en la venta. Las devoluciones restan al vendedor de la venta original en el mes en que ocurren. En empate de ventas va primero quien vendió más dinero. Es información de desempeño de las personas: el permiso del reporte solo lo tiene el grupo `admin` (y el superadministrador); el grupo `Ventas` recibe `403`.
+
+Antes necesita: `company_id` con membresía `ACTIVE` y el período.
+
+### ¿Cómo se realiza la solicitud?
+
+```bash
+curl -X GET \
+  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/sales-by-employee?date_from=2026-01-01&date_to=2026-12-12&products_limit=10' \
+  -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
+  -H 'Accept: application/json'
+```
+
+### Parámetros de la solicitud
+
+**Parámetros de ruta:**
+
+| Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
+|---|---|---|---|---|---|
+| `company_id` | UUID | Sí | Empresa del reporte | `550e8400-e29b-41d4-a716-446655440000` | `memberships[].company_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) · guía [company_id](../parametros/company-id.md) |
+
+**Parámetros de consulta:**
+
+| Nombre | Tipo | Obligatorio | Descripción | Valores | Ejemplo |
+|---|---|---|---|---|---|
+| `date_from` | date | Sí | Primer día del período | `AAAA-MM-DD` | `&date_from=2026-01-01` |
+| `date_to` | date | Sí | Último día del período, no posterior a hoy | `AAAA-MM-DD` | `&date_to=2026-12-12` |
+| `branch_id` | UUID (repetible) | No | Solo esas sucursales (máximo 100) | UUID de una sucursal de la empresa | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` |
+| `limit` | integer | No; por defecto `50` | Empleados por mes y del período | De `1` a `100` | `&limit=20` |
+| `products_limit` | integer | No; por defecto `10` | Productos de cada empleado | De `0` a `100`; `0` no los trae | `&products_limit=5` |
+| `include_presentations` | boolean | No; por defecto `true` | Desglose por presentación de esos productos | `true` o `false` | `&include_presentations=false` |
+| `include_branch_products` | boolean | No; por defecto `true` | Productos que el empleado más vendió en cada sucursal | `true` o `false` | `&include_branch_products=false` |
+| `format` | string | No; por defecto `json` | Formato de la respuesta | `json` o `csv` | `&format=csv` |
+| `bom` | boolean | No; por defecto `true` | Marca de orden de bytes del CSV | `true` o `false` | `&bom=false` |
+
+**Encabezados:** `Authorization` (obligatorio) y `Accept: application/json` (opcional).
+
+**Cuerpo de la solicitud:** no requiere Body.
+
+### Respuesta exitosa
+
+`200 OK` (`SalesByEmployeeOut`; valores ilustrativos, un solo mes y un solo empleado):
+
+```json
+{
+  "report": "sales-by-employee",
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "generated_at": "2026-12-12T18:00:00Z",
+  "criteria": {
+    "sales_status": "CONFIRMED",
+    "date_basis": "operation_date",
+    "rank_by": "count",
+    "limit": 50,
+    "products_limit": 10
+  },
+  "branch_ids": [],
+  "months": [
+    {
+      "month": "2026-10",
+      "date_from": "2026-10-01",
+      "date_to": "2026-10-31",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "sales_count": 20749,
+          "amount": "496496979.49",
+          "total_amount": "512911425.03",
+          "employees_count": 30
+        }
+      ],
+      "employees": [
+        {
+          "rank": 1,
+          "application_user_id": "9b2c4e6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d",
+          "name": "ANA GÓMEZ",
+          "document": "1000000001",
+          "currency_code": "COP",
+          "sales_count": 1336,
+          "amount": "20179505.08",
+          "total_amount": "21008719.00",
+          "average_ticket": "15725.09",
+          "share_percentage": "6.4389",
+          "products_count": 711,
+          "branches": [
+            {
+              "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+              "branch_code": "PV03",
+              "branch_name": "Sede centro",
+              "sales_count": 1336,
+              "total_amount": "21008719.00",
+              "products": [
+                {
+                  "rank": 1,
+                  "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+                  "product_code": "A-001",
+                  "product_name": "Agua sin gas 620 ml",
+                  "base_unit": {
+                    "id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d",
+                    "code": "UND",
+                    "name": "Unidad"
+                  },
+                  "quantity_base": "120.0000",
+                  "currency_code": "COP",
+                  "amount": "168067.20",
+                  "sales_count": 85,
+                  "presentations": null
+                }
+              ]
+            }
+          ],
+          "products": [
+            {
+              "rank": 1,
+              "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+              "product_code": "A-001",
+              "product_name": "Agua sin gas 620 ml",
+              "base_unit": {
+                "id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d",
+                "code": "UND",
+                "name": "Unidad"
+              },
+              "quantity_base": "120.0000",
+              "currency_code": "COP",
+              "amount": "168067.20",
+              "sales_count": 85,
+              "presentations": [
+                {
+                  "company_product_presentation_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e",
+                  "code": "UNIT",
+                  "name": "Unidad",
+                  "quantity": "120.0000",
+                  "quantity_base": "120.0000",
+                  "amount": "168067.20"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "totals": [
+    {
+      "currency_code": "COP",
+      "sales_count": 20749,
+      "amount": "496496979.49",
+      "total_amount": "512911425.03",
+      "employees_count": 30
+    }
+  ],
+  "employees": []
+}
+```
+
+| Campo | Tipo | Significado para el frontend |
+|---|---|---|
+| `months[]` | array | Un bloque por mes calendario; el primero y el último se recortan a `date_from` y `date_to`; un mes sin ventas trae `totals` y `employees` vacíos |
+| `months[].totals[].employees_count` | integer | Empleados distintos con ventas en el mes |
+| `months[].employees[].rank` | integer | Puesto en el mes por número de ventas |
+| `…employees[].sales_count` | integer | Ventas confirmadas del empleado |
+| `…employees[].amount` | string (2 decimales) | Importe neto (sin impuestos), descontadas las devoluciones |
+| `…employees[].total_amount` | string (2 decimales) | Total con impuestos, descontadas las devoluciones |
+| `…employees[].average_ticket` | string (2 decimales) | Ticket promedio: `total_amount ÷ sales_count` |
+| `…employees[].share_percentage` | string (4 decimales) | Ventas del empleado ÷ ventas del mes × 100 |
+| `…employees[].products_count` | integer | Productos distintos que vendió |
+| `…employees[].branches[]` | array | Ventas y total por sucursal, de más a menos ventas; `branch_code` y `branch_name` vienen `null` si la sucursal no está en el alcance |
+| `…employees[].branches[].products[]` | array | Los productos que el empleado más vendió **en esa sucursal** (mismo formato que `products[]`, sin `presentations`); para ver qué vende cada vendedor en cada sede |
+| `…employees[].products[]` | array | Sus productos más vendidos, de más a menos ventas, con unidad base, cantidad, importe, `sales_count` y `presentations` |
+| `totals[]`, `employees[]` | array | Totales y ranking del período completo |
+
+CSV: una fila por mes y empleado (con sus sucursales en la columna `Sucursales / Cantidad`) seguida de una fila por cada uno de sus productos generales (columna `Sucursal` = `TODAS`) y de los de cada sucursal (`Sucursal` = su código), con la cantidad y la unidad base en `Sucursales / Cantidad`; las del período con `Mes` = `PERÍODO`, una fila `TOTAL MES` por mes y una `TOTAL` por moneda.
+
+### Posibles errores
+
+Además de los comunes del módulo:
+
+| Código | Caso | Qué hacer |
+|---|---|---|
+| `403 BUSINESS_REPORTING.FORBIDDEN` | El usuario no es administrador (por ejemplo, solo del grupo `Ventas`) | Mostrar que el reporte es solo para administración |
+| `422` `PERIOD_TOO_LONG`, `DATE_IN_FUTURE`, `INVALID_DATE_RANGE` | Período inválido | Corregir las fechas |
+| `422` por `limit` o `products_limit` | Fuera de rango | Usar los rangos de la tabla |
+
+---
+
 ## Dependencias con otros módulos
 
-- [Ventas](ventas.md) produce las ventas `CONFIRMED` que alimentan las API 1 a 4 y 9; una venta anulada deja de contar en el período. No existe reporte por cliente: ninguna de las 411 operaciones agrupa ventas por `company_customer_id`; la relación con el cliente se consulta venta a venta en Ventas.
+- [Ventas](ventas.md) produce las ventas `CONFIRMED` que alimentan las API 1 a 4, 9 y 11; una venta anulada deja de contar en el período. No existe reporte por cliente: ninguna de las 411 operaciones agrupa ventas por `company_customer_id`; la relación con el cliente se consulta venta a venta en Ventas.
 - [Compras](compras.md) produce las compras confirmadas, recibidas y anuladas de las API 5 y 6 (y las confirmadas de la API 10); `purchase_id` abre el detalle de cada compra. Confirmar y recibir son pasos distintos: solo la categoría `RECEIVED` es mercancía en inventario.
 - [Inventario](inventario.md) produce los movimientos que explican las API 7 y 8; el kardex de Inventario da el detalle movimiento a movimiento, y las consultas de existencias actuales, productos bajo el mínimo e indicadores del tablero son de Product Inventory Query y están documentadas allí.
 - [Productos y precios](productos-y-precios.md) aporta el `company_product_id`, el código y el nombre de los productos, y Product Catalog la unidad base en la que se expresan las cantidades.
 - [Administración empresarial](administracion-empresarial.md): la membresía, la zona horaria de la empresa y de las sucursales (que fija el corte de los días) y los nombres de sucursal salen de Operational Context.
-- [Acceso y contexto operativo](acceso-y-contexto-operativo.md): el usuario necesita el permiso del reporte y el permiso de lectura del servicio dueño en su token; en el realm de desarrollo los tienen los grupos `superadmin` y `admin` (además cada grupo de área para los reportes de su área: `Ventas` los productos más vendidos y las ventas por sucursal, `Compras` las compras e `Inventario` la evolución de existencias).
+- [Acceso y contexto operativo](acceso-y-contexto-operativo.md): el usuario necesita el permiso del reporte y el permiso de lectura del servicio dueño en su token; en el realm de desarrollo los tienen los grupos `superadmin` y `admin` (además cada grupo de área para los reportes de su área: `Ventas` los productos más vendidos y las ventas por sucursal, `Compras` las compras e `Inventario` la evolución de existencias). Ventas por empleado ([API 11](#11-ventas-por-empleado-mes-a-mes)) solo lo tienen `superadmin` y `admin`.

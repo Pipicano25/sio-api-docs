@@ -103,6 +103,7 @@ curl -sS -X PUT 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e2
 | 23 | `GET` | `/companies/{company_id}/sales-aggregates/by-branch` | Ventas efectivas por sucursal | `perm:sales:sales:read` | `READ` | [Ver](#23-get-companiescompany_idsales-aggregatesby-branch) |
 | 24 | `POST` | `/companies/{company_id}/sale-sequences:ensure-branch` | Dejar numeración a una sucursal (`FV-<código>` si no tiene) | `perm:sales:sale_sequences:create` | `WRITE` | [Ver](#24-post-companiescompany_idsale-sequencesensure-branch) |
 | 25 | `DELETE` | `/companies/{company_id}/sale-sequences/{sequence_id}` | Descartar una secuencia nunca usada (deshacer el alta de una sucursal) | `perm:sales:sale_sequences:create` | `HIGH_RISK` | [Ver](#25-delete-companiescompany_idsale-sequencessequence_id) |
+| 26 | `GET` | `/companies/{company_id}/sales-aggregates/by-seller` | Ventas efectivas por vendedor, con sus productos principales | `perm:sales:sales:read` | `READ` | [Ver](#26-get-companiescompany_idsales-aggregatesby-seller) |
 
 ## Objetos
 
@@ -1899,6 +1900,79 @@ Respuesta `204` sin cuerpo.
 
 Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Context lo toma como ya deshecho); `409 SEQUENCE_DISCARD_NOT_ALLOWED` si la creó otro usuario, cambió (por ejemplo, se desactivó) o ya numeró alguna venta.
 
+### 26. `GET /companies/{company_id}/sales-aggregates/by-seller`
+
+`READ`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales-aggregates/by-seller`; permiso `perm:sales:sales:read` y membresía en la empresa. Ranking de vendedores por número de ventas (en empate, por importe neto), con sus productos principales. El vendedor es `seller_user_id` o, si la venta no lo tiene (ventas hechas en SIO), quien la registró (`created_by_user_id`); sin ninguno, se agrupa por el nombre guardado en la venta. Solo ventas `CONFIRMED` por `operation_date`; las devoluciones restan al vendedor de la venta original en la fecha de la devolución. Lo usa el reporte de ventas por empleado de [Business Reporting](business-reporting.md#13-get-companiescompany_idreportssales-by-employee).
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| `date_from`, `date_to` | date | Sí | Mismas reglas que la operación 22 (máximo 1 096 días) |
+| `branch_id` | UUID (repetible, máx. 100) | No | Solo esas sucursales |
+| `limit` | integer | No (`20`) | 1–100 vendedores |
+| `products_limit` | integer | No (`10`) | 0–100 productos por vendedor, de más a menos ventas (en empate, por importe); `0` no los trae |
+| `include_presentations` | boolean | No (`false`) | Desglose por presentación de cada producto |
+| `include_branches` | boolean | No (`false`) | Ventas y total por sucursal de cada vendedor |
+| `include_branch_products` | boolean | No (`false`) | Con `include_branches`, cada sucursal trae `products[]`: los `products_limit` productos que el vendedor más vendió allí (sin presentaciones) |
+
+```bash
+curl -sS 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sales-aggregates/by-seller?date_from=2026-10-01&date_to=2026-10-31&products_limit=1&include_branches=true' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`BySellerOut`; valores ilustrativos). `amount` es el neto de las líneas (Σ `subtotal − discount_amount`, sin impuestos); `total_amount`, Σ `total` de las ventas (con impuestos); `products_count`, productos distintos; `totals[].sellers_count`, vendedores distintos del alcance. Sin costos ni márgenes.
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "branch_ids": [],
+  "sales_status": "CONFIRMED",
+  "order_by": "sales_count",
+  "items": [
+    {
+      "seller_user_id": "9b2c4e6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d",
+      "seller_name": "ANA GÓMEZ",
+      "seller_document": "1000000001",
+      "currency_code": "COP",
+      "sales_count": 1336,
+      "amount": "20179505.08",
+      "total_amount": "21008719.00",
+      "products_count": 711,
+      "products": [
+        {
+          "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+          "product_code": "A-001",
+          "product_name": "Agua sin gas 620 ml",
+          "currency_code": "COP",
+          "quantity_base": "120.0000",
+          "amount": "168067.20",
+          "sales_count": 85,
+          "presentations": null,
+          "sellers": null
+        }
+      ],
+      "branches": [
+        {
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "sales_count": 1336,
+          "total_amount": "21008719.00"
+        }
+      ]
+    }
+  ],
+  "totals": [
+    {
+      "currency_code": "COP",
+      "sales_count": 20749,
+      "amount": "496496979.49",
+      "total_amount": "512911425.03",
+      "sellers_count": 30
+    }
+  ]
+}
+```
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -1936,8 +2010,8 @@ Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Co
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 25 |
-| Operaciones documentadas | 25 |
+| Operaciones en el OpenAPI desplegado | 25 (la 26 aún no está desplegada en esta URL) |
+| Operaciones documentadas | 26 |
 | Permisos contrastados con el código | Sí (`api/sales.py`, `operations.py`, `availability.py`, `sequences.py`, `sales_aggregates.py`, `profitability.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/sales.py`, `api/schemas/sales_aggregates.py`, OpenAPI desplegado) |
 | Verificado | Lista de ventas ordenada por `operation_date` desc, `created_at` desc, `id`; al eliminar una línea las demás conservan su número |
