@@ -1727,9 +1727,10 @@ Ejemplo de respuesta `200` (`SequenceResponse`; valores ilustrativos):
 |---|---|---|---|
 | `date_from`, `date_to` | date | Sí | `date_to` ≥ `date_from` (`INVALID_DATE_RANGE`); ≤ 1 096 días (`PERIOD_TOO_LONG`) |
 | `branch_id` | UUID, repetible | No | Máx. 100; sin él, toda la empresa |
-| `order_by` | `quantity_base` \| `amount` | No (`quantity_base`) | — |
+| `order_by` | `quantity_base` \| `amount` \| `sales_count` | No (`quantity_base`) | `sales_count` ordena por ventas en que aparece el producto (en empate, por importe) |
 | `limit` | integer | No (20) | 1–100 |
 | `include_presentations` | boolean | No (`false`) | Desglose por presentación |
+| `include_sellers` | boolean | No (`false`) | Desglose por vendedor en `sellers[]`: `seller_user_id`, `seller_name`, `seller_document`, `quantity_base`, `amount`, `sales_count`, de más a menos ventas. El vendedor es el guardado en la venta o, si no tiene, quien la registró |
 
 Ejemplo de solicitud (sin cuerpo):
 

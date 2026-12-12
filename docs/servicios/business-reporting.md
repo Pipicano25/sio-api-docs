@@ -6,7 +6,7 @@
 
 ## Introducción
 
-Business Reporting genera, **bajo demanda y solo en lectura**, cuatro reportes de negocio por empresa o por sucursal: productos más vendidos, ventas por sucursal, compras del período y evolución de existencias. Cada reporte existe en dos rutas (empresa y sucursal) y puede devolverse en JSON o descargarse en CSV. No almacena datos propios: consulta Sales, Purchase, Inventory, Commercial Relationship, Product Catalog y Operational Context en cada solicitud.
+Business Reporting genera, **bajo demanda y solo en lectura**, cuatro reportes de negocio por empresa o por sucursal: productos más vendidos, ventas por sucursal, compras del período y evolución de existencias. Cada reporte existe en dos rutas (empresa y sucursal) y puede devolverse en JSON o descargarse en CSV. Además tiene dos reportes mes a mes, solo por empresa: ventas y compras de cada mes con sus productos principales. No almacena datos propios: consulta Sales, Purchase, Inventory, Commercial Relationship, Product Catalog y Operational Context en cada solicitud.
 
 ## Responsabilidad
 
@@ -35,8 +35,10 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 | Ventas por sucursal | `perm:business-reporting:sales_by_branch:read` | `perm:sales:sales:read` | `superadmin`, `admin`, `Ventas` |
 | Compras | `perm:business-reporting:purchases:read` | `perm:purchase:purchases:read` (Purchase) | `superadmin`, `admin`, `Compras` |
 | Evolución de existencias | `perm:business-reporting:stock_evolution:read` | `perm:inventory:stock_evolution:read` (Inventory) | `superadmin`, `admin`, `Inventario` |
+| Ventas mes a mes | `perm:business-reporting:top_selling_products:read` | `perm:sales:sales:read` | `superadmin`, `admin`, `Ventas` |
+| Compras mes a mes | `perm:business-reporting:purchases:read` | `perm:purchase:purchases:read` | `superadmin`, `admin`, `Compras` |
 
-`Ventas` tiene los dos reportes de ventas: productos más vendidos y ventas por sucursal (este último desde 2026-12-06).
+`Ventas` tiene los dos reportes de ventas: productos más vendidos y ventas por sucursal (este último desde 2026-12-06). Los reportes mes a mes reutilizan los permisos de productos más vendidos (ventas) y de compras: no hay permisos nuevos.
 
 ## Alcance de datos
 
@@ -47,7 +49,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>`.
 | Rutas por sucursal | `branch_id` va en la ruta; debe ser de la empresa (`404` si no). No se admite `branch_id` por consulta (`422`) |
 | Asignación a la sucursal | **No se exige** que el usuario tenga asignada la sucursal: con membresía y permisos puede consultar cualquier sucursal de la empresa |
 
-## Parámetros comunes a los ocho reportes
+## Parámetros comunes a todos los reportes
 
 | Parámetro | Dónde | Tipo | Obligatorio | Validación | Cómo obtenerlo |
 |---|---|---|---|---|---|
@@ -62,7 +64,7 @@ Todos los `422` de período llegan como `BUSINESS_REPORTING.VALIDATION_ERROR` co
 
 ### Respuesta JSON común
 
-Todos los reportes incluyen: `report` (nombre del reporte), `company_id`, `date_from`, `date_to`, `generated_at` (date-time), `criteria` (objeto con los parámetros aplicados; verificado en el código: productos más vendidos `{sales_status: "CONFIRMED", date_basis: "operation_date", rank_by}`, ventas por sucursal `{sales_status: "CONFIRMED", date_basis: "operation_date"}`, compras `{date_basis: "operation_date", categories: [...]}`, evolución de existencias `{date_basis: "created_at", from, to, consolidation: "by_product"}`) y, según la ruta, `branch_ids` (empresa) o `branch_id`, `branch_code`, `branch_name` (sucursal). Los importes y cantidades son **cadenas decimales** (por ejemplo `"1250000.00"`), nunca números flotantes.
+Todos los reportes incluyen: `report` (nombre del reporte), `company_id`, `date_from`, `date_to`, `generated_at` (date-time), `criteria` (objeto con los parámetros aplicados; verificado en el código: productos más vendidos `{sales_status: "CONFIRMED", date_basis: "operation_date", rank_by}`, ventas por sucursal `{sales_status: "CONFIRMED", date_basis: "operation_date"}`, compras `{date_basis: "operation_date", categories: [...]}`, evolución de existencias `{date_basis: "created_at", from, to, consolidation: "by_product"}`, ventas mes a mes `{sales_status: "CONFIRMED", date_basis: "operation_date", rank_by, limit}`, compras mes a mes `{purchases_status: "CONFIRMED", date_basis: "operation_date", rank_by, limit}`) y, según la ruta, `branch_ids` (empresa) o `branch_id`, `branch_code`, `branch_name` (sucursal). Los importes y cantidades son **cadenas decimales** (por ejemplo `"1250000.00"`), nunca números flotantes.
 
 ### Descarga CSV
 
@@ -88,6 +90,8 @@ curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8
 | 8 | `GET` | `/companies/{company_id}/branches/{branch_id}/reports/purchases` | Compras del período (sucursal) | ídem | `READ` | [Ver](#8-get-companiescompany_idbranchesbranch_idreportspurchases) |
 | 9 | `GET` | `/companies/{company_id}/reports/stock-evolution` | Evolución de existencias consolidada | `perm:business-reporting:stock_evolution:read` | `READ` | [Ver](#9-get-companiescompany_idreportsstock-evolution) |
 | 10 | `GET` | `/companies/{company_id}/branches/{branch_id}/reports/stock-evolution` | Evolución de existencias de una sucursal | ídem | `READ` | [Ver](#10-get-companiescompany_idbranchesbranch_idreportsstock-evolution) |
+| 11 | `GET` | `/companies/{company_id}/reports/sales-by-month` | Ventas mes a mes con los productos más vendidos de cada mes | `perm:business-reporting:top_selling_products:read` | `READ` | [Ver](#11-get-companiescompany_idreportssales-by-month) |
+| 12 | `GET` | `/companies/{company_id}/reports/purchases-by-month` | Compras mes a mes con los productos más comprados de cada mes | `perm:business-reporting:purchases:read` | `READ` | [Ver](#12-get-companiescompany_idreportspurchases-by-month) |
 
 ## Operaciones
 
@@ -640,6 +644,150 @@ Ejemplo de respuesta `200` (`StockEvolutionReportOut`; valores ilustrativos):
 }
 ```
 
+### 11. `GET /companies/{company_id}/reports/sales-by-month`
+
+| | |
+|---|---|
+| Clasificación | `READ` |
+| URL | `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-month` |
+| Permisos | `perm:business-reporting:top_selling_products:read` + `perm:sales:sales:read` |
+| Alcance | Empresa; con `branch_id`, esas sucursales |
+
+Parte el período en meses calendario (el primero y el último se recortan a `date_from` y `date_to`) y, por cada mes, devuelve cuántas ventas hubo, cuánto dinero y los productos más vendidos, con sus presentaciones y los vendedores que los vendieron. Además trae en `products` los más vendidos del **período completo**. Por cada mes (y una vez para el período) pide a Sales la agregación por producto (SAL-R1, con `include_sellers`) y la de sucursales (SAL-R2), en paralelo; las unidades base se completan con un solo lote a Commercial Relationship y a Product Catalog. Por hacer una llamada por mes, en JSON tiene un presupuesto propio de 30 s (`BRS_MONTHLY_BUDGET_SECONDS`) en lugar de 10 s.
+
+Parámetros propios:
+
+| Parámetro | Tipo | Obligatorio | Valores |
+|---|---|---|---|
+| `branch_id` | UUID, repetible | No | Máx. 100 |
+| `rank_by` | `count` \| `amount` \| `quantity` | No (**`count`**) | Orden de los productos: `count` = en cuántos documentos aparece (veces que se vendió o compró; en empate, por importe), `amount` = importe, `quantity` = cantidad en unidad base |
+| `limit` | integer | No (**50**) | 1–100 productos por mes |
+| `include_presentations` | boolean | No (**`true`**) | Desglose por presentación de cada producto; `false` lo quita |
+| `include_employees` | boolean | No (**`true`**) | Vendedores de cada producto en `employees[]`; `false` lo quita |
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/sales-by-month?date_from=2026-01-01&date_to=2026-02-28&limit=50' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`SalesByMonthOut`; valores ilustrativos, un producto por mes para abreviar):
+
+```json
+{
+  "report": "sales-by-month",
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-01-01",
+  "date_to": "2026-02-28",
+  "generated_at": "2026-03-01T15:30:00Z",
+  "criteria": {"sales_status": "CONFIRMED", "date_basis": "operation_date", "rank_by": "count", "limit": 50},
+  "branch_ids": [],
+  "months": [
+    {
+      "month": "2026-01",
+      "date_from": "2026-01-01",
+      "date_to": "2026-01-31",
+      "totals": [
+        {"currency_code": "COP", "sales_count": 2480, "amount": "62939063.34", "total_amount": "64741125.85"}
+      ],
+      "products": [
+        {
+          "rank": 1,
+          "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+          "product_code": "A-001",
+          "product_name": "Acetaminofén 500 mg",
+          "base_unit": {"id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", "code": "TAB", "name": "Tableta"},
+          "quantity_base": "18300.0000",
+          "currency_code": "COP",
+          "amount": "955777.50",
+          "sales_count": 410,
+          "presentations": [
+            {"company_product_presentation_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e", "code": "CJ10", "name": "Caja x 10", "quantity": "1830.0000", "quantity_base": "18300.0000", "amount": "955777.50"}
+          ],
+          "employees": [
+            {"application_user_id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f", "name": "ANA PÉREZ", "document": "1061000001", "quantity_base": "9000.0000", "amount": "470000.00", "sales_count": 200},
+            {"application_user_id": null, "name": "PUNTO VENTA 2", "document": null, "quantity_base": "9300.0000", "amount": "485777.50", "sales_count": 210}
+          ]
+        }
+      ]
+    },
+    {
+      "month": "2026-02",
+      "date_from": "2026-02-01",
+      "date_to": "2026-02-28",
+      "totals": [],
+      "products": []
+    }
+  ],
+  "totals": [
+    {"currency_code": "COP", "sales_count": 2480, "amount": "62939063.34", "total_amount": "64741125.85"}
+  ],
+  "products": []
+}
+```
+
+| Campo | Significado |
+|---|---|
+| `months[]` | Un bloque por mes calendario del período, en orden; un mes sin ventas trae `totals` y `products` vacíos |
+| `months[].totals[]` | Por moneda: `sales_count` (ventas confirmadas), `amount` (importe neto de las líneas, sin impuestos, como en el reporte 3) y `total_amount` (total de las facturas, con impuestos, como en el reporte 5) |
+| `months[].products[]` | Los `limit` productos principales del mes, con los mismos campos que el reporte 3 (`sales_count` = ventas en que aparece el producto), `presentations[]` y `employees[]` |
+| `…products[].employees[]` | Vendedores del producto: `application_user_id` (`null` si la venta no tiene usuario en SIO), `name` y `document` guardados en la venta, `quantity_base`, `amount` y `sales_count`; de más a menos ventas. En ventas hechas en SIO sin vendedor, quien la registró |
+| `totals[]` | Suma de los meses por moneda |
+| `products[]` | Los `limit` productos principales del **período completo** (en el ejemplo, vacío para abreviar), con los mismos campos; no es la suma de los tops mensuales |
+
+Reglas: solo ventas `CONFIRMED` por `operation_date`; las devoluciones restan en el mes en que ocurren. CSV: una fila por mes y producto (`Mes`, `Puesto`, `Código`, `Producto`, `Unidad base`, `Cantidad (unidad base)`, `Importe neto`, `Total con impuestos`, `Moneda`, `Ventas`, `Vendedores` —«Nombre (ventas)» separados por `; `—, `ID producto`), las filas del top del período con `Mes` = `PERÍODO`, una fila `TOTAL MES` por mes y moneda y una `TOTAL` por moneda.
+
+### 12. `GET /companies/{company_id}/reports/purchases-by-month`
+
+| | |
+|---|---|
+| Clasificación | `READ` |
+| URL | `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/purchases-by-month` |
+| Permisos | `perm:business-reporting:purchases:read` + `perm:purchase:purchases:read` |
+| Alcance | Empresa; con `branch_id`, esas sucursales |
+
+Mismo formato y parámetros que la operación 11, con compras: por cada mes pide a Purchase las compras por producto (`purchase-aggregates/by-product`, operación 28 de [Purchase](purchase.md#28-get-companiescompany_idpurchase-aggregatesby-product)). Los totales traen `purchases_count` en lugar de `sales_count`, y cada producto `purchases_count` (compras en que aparece). `employees[]` son quienes registraron las compras del producto (`registered_by` o, si falta, quien la creó), con `purchases_count`.
+
+```bash
+curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/purchases-by-month?date_from=2026-01-01&date_to=2026-06-30&rank_by=quantity' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Fragmento de un mes de la respuesta `200` (`PurchasesByMonthOut`; valores ilustrativos):
+
+```json
+{
+  "month": "2026-01",
+  "date_from": "2026-01-01",
+  "date_to": "2026-01-31",
+  "totals": [
+    {"currency_code": "COP", "purchases_count": 50, "amount": "71714724.20", "total_amount": "74220809.04"}
+  ],
+  "products": [
+    {
+      "rank": 1,
+      "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+      "product_code": "A-001",
+      "product_name": "Acetaminofén 500 mg",
+      "base_unit": {"id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", "code": "TAB", "name": "Tableta"},
+      "quantity_base": "7000.0000",
+      "currency_code": "COP",
+      "amount": "1550000.00",
+      "purchases_count": 3,
+      "presentations": [
+        {"company_product_presentation_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e", "code": "CJ10", "name": "Caja x 10", "quantity": "700.0000", "quantity_base": "7000.0000", "amount": "1550000.00"}
+      ],
+      "employees": [
+        {"application_user_id": null, "name": "PUNTO VENTA LA SEPTIMA", "document": null, "quantity_base": "7000.0000", "amount": "1550000.00", "purchases_count": 3}
+      ]
+    }
+  ]
+}
+```
+
+Reglas: solo compras `CONFIRMED` (recibidas y pendientes de recepción, como `effective_total` del reporte 7) por `operation_date`; las anuladas y los borradores nunca cuentan. `amount` es el neto de las líneas (subtotal menos descuento, sin impuestos) y `total_amount` el total de las compras con impuestos. El CSV tiene las mismas columnas que el de la operación 11, con `Compras` en lugar de `Ventas` y `Registraron` en lugar de `Vendedores`.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -656,8 +804,8 @@ Ejemplo de respuesta `200` (`StockEvolutionReportOut`; valores ilustrativos):
 | Servicio | Uso |
 |---|---|
 | Operational Context | Membresía, datos de la empresa (zona horaria) y sucursales; siempre antes de cualquier otra llamada |
-| Sales | Agregaciones de ventas (reportes 3 a 6), con el token del usuario |
-| Purchase | Compras del período (7 y 8) |
+| Sales | Agregaciones de ventas (reportes 3 a 6 y 11), con el token del usuario |
+| Purchase | Compras del período (7 y 8) y compras por producto (12) |
 | Inventory | Evolución de existencias por sucursal y consolidada (9 y 10) |
 | Commercial Relationship, Product Catalog | Códigos, nombres, presentaciones y unidades base de los productos |
 
@@ -665,8 +813,8 @@ Ejemplo de respuesta `200` (`StockEvolutionReportOut`; valores ilustrativos):
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 10 |
-| Operaciones documentadas | 10 |
+| Operaciones en el OpenAPI desplegado | 10 (la 11 y la 12 aún no están desplegadas en esta URL) |
+| Operaciones documentadas | 12 |
 | Permisos contrastados con el código | Sí (`api/reports.py`) |
 | Esquemas contrastados | Sí (OpenAPI desplegado generado desde los modelos del servicio) |
 | Pendiente | Contenido exacto de `criteria`; valores de `status`/`receipt_status` en compras (se documentan en la ficha de Purchase) |

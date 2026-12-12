@@ -18,10 +18,12 @@ Servicio implicado: [Business Reporting](../servicios/business-reporting.md). Bu
 | 6 | Compras del período de una sucursal | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/branches/{branch_id}/reports/purchases` | `perm:business-reporting:purchases:read` **y** `perm:purchase:purchases:read` | [BR 8](../servicios/business-reporting.md#8-get-companiescompany_idbranchesbranch_idreportspurchases) |
 | 7 | Evolución de existencias consolidada de la empresa | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/stock-evolution` | `perm:business-reporting:stock_evolution:read` **y** `perm:inventory:stock_evolution:read` | [BR 9](../servicios/business-reporting.md#9-get-companiescompany_idreportsstock-evolution) |
 | 8 | Evolución de existencias de una sucursal | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/branches/{branch_id}/reports/stock-evolution` | `perm:business-reporting:stock_evolution:read` **y** `perm:inventory:stock_evolution:read` | [BR 10](../servicios/business-reporting.md#10-get-companiescompany_idbranchesbranch_idreportsstock-evolution) |
+| 9 | Ventas mes a mes | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-month` | `perm:business-reporting:top_selling_products:read` **y** `perm:sales:sales:read` | [BR 11](../servicios/business-reporting.md#11-get-companiescompany_idreportssales-by-month) |
+| 10 | Compras mes a mes | `GET https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/purchases-by-month` | `perm:business-reporting:purchases:read` **y** `perm:purchase:purchases:read` | [BR 12](../servicios/business-reporting.md#12-get-companiescompany_idreportspurchases-by-month) |
 
-Operaciones relacionadas que no se consideran principales: las comprobaciones de salud del servicio (BR 1 y 2, sin token) y las agregaciones internas de Sales (`sales-aggregates/by-product`, `by-branch`), Purchase (`purchase-reports/period`) e Inventory (`stock-evolution`), que son las fuentes de estos reportes y no se consumen desde el frontend. Las consultas operativas de inventario (existencias actuales, productos bajo el mínimo, indicadores del tablero) son de Product Inventory Query y están en [Inventario](inventario.md); completan la vista gerencial pero no son reportes de Business Reporting.
+Operaciones relacionadas que no se consideran principales: las comprobaciones de salud del servicio (BR 1 y 2, sin token) y las agregaciones internas de Sales (`sales-aggregates/by-product`, `by-branch`), Purchase (`purchase-reports/period`, `purchase-aggregates/by-product`) e Inventory (`stock-evolution`), que son las fuentes de estos reportes y no se consumen desde el frontend. Las consultas operativas de inventario (existencias actuales, productos bajo el mínimo, indicadores del tablero) son de Product Inventory Query y están en [Inventario](inventario.md); completan la vista gerencial pero no son reportes de Business Reporting.
 
-Orden habitual: el usuario elige la empresa y, opcionalmente, la sucursal en el contexto operativo ([API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario)), fija el período y llama al reporte de la empresa ([API 1](#1-productos-más-vendidos-de-la-empresa), [3](#3-ventas-por-sucursal-comparativo), [5](#5-compras-del-período-de-la-empresa) o [7](#7-evolución-de-existencias-consolidada-de-la-empresa)) o al de una sola sucursal ([API 2](#2-productos-más-vendidos-de-una-sucursal), [4](#4-ventas-de-una-sucursal), [6](#6-compras-del-período-de-una-sucursal) u [8](#8-evolución-de-existencias-de-una-sucursal)); para exportar repite la misma llamada con `format=csv`.
+Orden habitual: el usuario elige la empresa y, opcionalmente, la sucursal en el contexto operativo ([API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario)), fija el período y llama al reporte de la empresa ([API 1](#1-productos-más-vendidos-de-la-empresa), [3](#3-ventas-por-sucursal-comparativo), [5](#5-compras-del-período-de-la-empresa) o [7](#7-evolución-de-existencias-consolidada-de-la-empresa)) o al de una sola sucursal ([API 2](#2-productos-más-vendidos-de-una-sucursal), [4](#4-ventas-de-una-sucursal), [6](#6-compras-del-período-de-una-sucursal) u [8](#8-evolución-de-existencias-de-una-sucursal)); para exportar repite la misma llamada con `format=csv`. Para ver la evolución de un año mes por mes, [API 9](#9-ventas-mes-a-mes) (ventas) o [10](#10-compras-mes-a-mes) (compras).
 
 Convenciones de todo el módulo:
 
@@ -1091,12 +1093,231 @@ No se admite `branch_id` como parámetro de consulta en esta ruta (`422 UNKNOWN_
 | `403` | `BUSINESS_REPORTING.FORBIDDEN` | Falta el permiso del reporte o `perm:inventory:stock_evolution:read` | Mostrar que faltan permisos y el `trace_id` |
 | `503` | `BUSINESS_REPORTING.DEPENDENCY_UNAVAILABLE` | Operational Context, Inventory, Commercial Relationship o Product Catalog no respondieron, o una fila no cumple la identidad de existencias | Reintentar más tarde; no hay reporte parcial |
 
+## 9. Ventas mes a mes
+
+**Método:** `GET`
+**URL:** `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-month`
+**Permiso requerido:** `perm:business-reporting:top_selling_products:read` **y** `perm:sales:sales:read`
+
+### ¿Qué hace esta API?
+
+Muestra las ventas mes por mes: con un período de enero a diciembre devuelve un bloque por cada mes, y cada bloque trae cuántas ventas hubo, cuánto dinero (neto sin impuestos y total con impuestos) y los productos más vendidos de ese mes (50 por defecto) con su cantidad, importe, en cuántas ventas aparecieron, sus presentaciones y **los vendedores que los vendieron** (cuánto vendió cada uno). Al final suma todos los meses y trae los 50 productos más vendidos del período completo.
+
+Efectos verificados en el código: solo ventas `CONFIRMED` por `operation_date`; las devoluciones restan en el mes en que ocurren. El primer y el último mes se recortan a `date_from` y `date_to`. Un mes sin ventas aparece con `totals` y `products` vacíos. Los productos de cada mes se ordenan por importe (por defecto) o por cantidad en unidad base.
+
+Antes necesita: `company_id` con membresía `ACTIVE` y el período.
+
+### ¿Cómo se realiza la solicitud?
+
+```bash
+curl -X GET \
+  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/sales-by-month?date_from=2026-01-01&date_to=2026-12-12&limit=50' \
+  -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
+  -H 'Accept: application/json'
+```
+
+### Parámetros de la solicitud
+
+**Parámetros de ruta:**
+
+| Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
+|---|---|---|---|---|---|
+| `company_id` | UUID | Sí | Empresa del reporte | `550e8400-e29b-41d4-a716-446655440000` | `memberships[].company_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) · guía [company_id](../parametros/company-id.md) |
+
+**Parámetros de consulta:**
+
+| Nombre | Tipo | Obligatorio | Descripción | Valores admitidos y ejemplo | Cómo se agrega a la URL | Origen |
+|---|---|---|---|---|---|---|
+| `date_from` | date | Sí | Primer día del período (incluido) | Fecha `AAAA-MM-DD`; p. ej. `2026-01-01` | `?date_from=2026-01-01` | Selector de fechas de la interfaz |
+| `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-12-12` | `&date_to=2026-12-12` | Selector de fechas de la interfaz |
+| `branch_id` | UUID, repetible (≤ 100) | No | Solo esas sucursales; sin él, toda la empresa | UUID de una sucursal de la empresa; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (una vez por sucursal) | `branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) · guía [branch_id](../parametros/branch-id.md) |
+| `rank_by` | `count` \| `amount` \| `quantity` | No; por defecto `count` | Orden de los productos: `count` = cuántas veces se vendió o compró (en cuántos documentos aparece; en empate, por importe), `amount` = importe, `quantity` = cantidad en unidad base | Uno de: `count`, `amount`, `quantity` | `&rank_by=quantity` | Interfaz |
+| `limit` | integer | No; por defecto `50` | Productos por mes y del período | De `1` a `100`; p. ej. `50` | `&limit=50` | Interfaz |
+| `include_presentations` | boolean | No; por defecto `true` | Desglose por presentación de cada producto; `false` lo quita | Booleano; p. ej. `false` | `&include_presentations=false` | Interfaz |
+| `include_employees` | boolean | No; por defecto `true` | Empleados de cada producto (vendedores en ventas; quienes registraron en compras); `false` lo quita | Booleano; p. ej. `false` | `&include_employees=false` | Interfaz |
+| `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json`, `csv` | `&format=csv` | Interfaz |
+| `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano | `&bom=true` | Interfaz |
+
+**Encabezados:** `Authorization` (obligatorio) y `Accept: application/json` (opcional).
+
+**Cuerpo de la solicitud:** no requiere Body.
+
+### Respuesta exitosa
+
+`200 OK` (`SalesByMonthOut`; valores ilustrativos, un producto por mes para abreviar):
+
+```json
+{
+  "report": "sales-by-month",
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-01-01",
+  "date_to": "2026-12-12",
+  "generated_at": "2026-12-12T15:30:00Z",
+  "criteria": {"sales_status": "CONFIRMED", "date_basis": "operation_date", "rank_by": "count", "limit": 50},
+  "branch_ids": [],
+  "months": [
+    {
+      "month": "2026-01",
+      "date_from": "2026-01-01",
+      "date_to": "2026-01-31",
+      "totals": [
+        {"currency_code": "COP", "sales_count": 2480, "amount": "62939063.34", "total_amount": "64741125.85"}
+      ],
+      "products": [
+        {
+          "rank": 1,
+          "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+          "product_code": "A-001",
+          "product_name": "Acetaminofén 500 mg",
+          "base_unit": {"id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", "code": "TAB", "name": "Tableta"},
+          "quantity_base": "18300.0000",
+          "currency_code": "COP",
+          "amount": "955777.50",
+          "sales_count": 410,
+          "presentations": [
+            {"company_product_presentation_id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d5e", "code": "CJ10", "name": "Caja x 10", "quantity": "1830.0000", "quantity_base": "18300.0000", "amount": "955777.50"}
+          ],
+          "employees": [
+            {"application_user_id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e6f", "name": "ANA PÉREZ", "document": "1061000001", "quantity_base": "18300.0000", "amount": "955777.50", "sales_count": 410}
+          ]
+        }
+      ]
+    },
+    {
+      "month": "2026-12",
+      "date_from": "2026-12-01",
+      "date_to": "2026-12-12",
+      "totals": [],
+      "products": []
+    }
+  ],
+  "totals": [
+    {"currency_code": "COP", "sales_count": 2480, "amount": "62939063.34", "total_amount": "64741125.85"}
+  ],
+  "products": []
+}
+```
+
+| Campo | Tipo | Significado para el frontend |
+|---|---|---|
+| `criteria` | objeto | `sales_status` `CONFIRMED`, `date_basis` `operation_date`, `rank_by` y `limit` aplicados |
+| `months[].month` | string | Mes en formato `AAAA-MM` |
+| `months[].date_from`, `date_to` | date | Días del mes dentro del período (el primero y el último se recortan) |
+| `months[].totals[].sales_count` | integer | Ventas confirmadas del mes |
+| `months[].totals[].amount` | string (2 decimales) | Importe neto de las líneas, sin impuestos y descontadas las devoluciones |
+| `months[].totals[].total_amount` | string (2 decimales) | Total de las facturas, con impuestos y descontadas las devoluciones |
+| `months[].products[]` | array | Productos principales del mes: `rank`, `company_product_id`, `product_code`, `product_name`, `base_unit`, `quantity_base` (unidad base), `currency_code`, `amount` (neto), `sales_count` (ventas en que aparece) `presentations[]` (`null` con `include_presentations=false`) y `employees[]` (`null` con `include_employees=false`) |
+| `…products[].employees[]` | array | Vendedores del producto, de más a menos ventas: `application_user_id` (`null` si la venta no tiene usuario en SIO), `name` y `document` guardados en la venta, `quantity_base`, `amount` y `sales_count`. En ventas hechas en SIO sin vendedor, quien la registró |
+| `totals[]` | array | Suma de los meses por moneda, con los mismos campos que `months[].totals[]` |
+| `products[]` | array | Los productos más vendidos del **período completo** (`limit`, 50 por defecto), con los mismos campos (en el ejemplo, vacío para abreviar) |
+
+Con `format=csv`: una fila por mes y producto (`Mes`, `Puesto`, `Código`, `Producto`, `Unidad base`, `Cantidad (unidad base)`, `Importe neto`, `Total con impuestos`, `Moneda`, `Ventas`, `Vendedores`, `ID producto`), las del top del período con `Mes` = `PERÍODO`, una fila `TOTAL MES` por mes y moneda y una `TOTAL` por moneda.
+
+### Posibles errores
+
+| HTTP | Código | Motivo | Qué debe hacer el frontend |
+|---|---|---|---|
+| `404` | `BUSINESS_REPORTING.NOT_FOUND` | La empresa no existe, el usuario no tiene membresía `ACTIVE` o algún `branch_id` no es de la empresa | Volver a leer el contexto operativo |
+| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`INVALID_DATE_RANGE`, `PERIOD_TOO_LONG`, `DATE_IN_FUTURE`) | Período inválido; por ejemplo, `date_to` en un día que aún no llega | Corregir el período (hasta hoy) |
+| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`) | Fechas ausentes o mal formadas, `limit` fuera de 1 a 100, `rank_by` desconocido, más de 100 `branch_id` o parámetro desconocido | Corregir la solicitud |
+| `403` | `BUSINESS_REPORTING.FORBIDDEN` | Falta `perm:business-reporting:top_selling_products:read` o `perm:sales:sales:read` | Mostrar que faltan permisos y el `trace_id` |
+| `503` | `BUSINESS_REPORTING.DEPENDENCY_UNAVAILABLE` | Operational Context, Sales, Commercial Relationship o Product Catalog no respondieron a tiempo (30 s en JSON para este reporte) | Reintentar; si persiste, pedir menos meses o usar `format=csv` (120 s) |
+
+## 10. Compras mes a mes
+
+**Método:** `GET`
+**URL:** `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/purchases-by-month`
+**Permiso requerido:** `perm:business-reporting:purchases:read` **y** `perm:purchase:purchases:read`
+
+### ¿Qué hace esta API?
+
+Igual que la [API 9](#9-ventas-mes-a-mes), con compras: un bloque por mes con cuántas compras hubo, cuánto dinero (neto sin impuestos y total con impuestos) y los productos más comprados de ese mes (50 por defecto), con sus presentaciones y quiénes registraron esas compras; al final, el top del período completo.
+
+Efectos verificados en el código: solo compras `CONFIRMED`, es decir, recibidas y pendientes de recepción (lo mismo que suma `effective_total` en la [API 5](#5-compras-del-período-de-la-empresa)), por `operation_date`; las anuladas y los borradores nunca cuentan. El primer y el último mes se recortan a `date_from` y `date_to`; un mes sin compras aparece vacío.
+
+Antes necesita: `company_id` con membresía `ACTIVE` y el período.
+
+### ¿Cómo se realiza la solicitud?
+
+```bash
+curl -X GET \
+  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/purchases-by-month?date_from=2026-01-01&date_to=2026-12-12&limit=50' \
+  -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
+  -H 'Accept: application/json'
+```
+
+### Parámetros de la solicitud
+
+**Parámetros de ruta:**
+
+| Nombre | Tipo | Obligatorio | Descripción | Ejemplo | Origen |
+|---|---|---|---|---|---|
+| `company_id` | UUID | Sí | Empresa del reporte | `550e8400-e29b-41d4-a716-446655440000` | `memberships[].company_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) · guía [company_id](../parametros/company-id.md) |
+
+**Parámetros de consulta:** los mismos de la [API 9](#9-ventas-mes-a-mes) (`date_from`, `date_to`, `branch_id`, `rank_by`, `limit`, `include_presentations`, `format` y `bom`), con los mismos valores.
+
+**Encabezados:** `Authorization` (obligatorio) y `Accept: application/json` (opcional).
+
+**Cuerpo de la solicitud:** no requiere Body.
+
+### Respuesta exitosa
+
+`200 OK` (`PurchasesByMonthOut`): la misma estructura que la [API 9](#9-ventas-mes-a-mes), con `report` `purchases-by-month`, `criteria.purchases_status` `CONFIRMED` y `purchases_count` en lugar de `sales_count`. Fragmento de un mes (valores ilustrativos):
+
+```json
+{
+  "month": "2026-01",
+  "date_from": "2026-01-01",
+  "date_to": "2026-01-31",
+  "totals": [
+    {"currency_code": "COP", "purchases_count": 50, "amount": "71714724.20", "total_amount": "74220809.04"}
+  ],
+  "products": [
+    {
+      "rank": 1,
+      "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+      "product_code": "A-001",
+      "product_name": "Acetaminofén 500 mg",
+      "base_unit": {"id": "6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d", "code": "TAB", "name": "Tableta"},
+      "quantity_base": "7000.0000",
+      "currency_code": "COP",
+      "amount": "1550000.00",
+      "purchases_count": 3,
+      "presentations": [],
+      "employees": [
+        {"application_user_id": null, "name": "PUNTO VENTA LA SEPTIMA", "document": null, "quantity_base": "7000.0000", "amount": "1550000.00", "purchases_count": 3}
+      ]
+    }
+  ]
+}
+```
+
+| Campo | Tipo | Significado para el frontend |
+|---|---|---|
+| `months[].totals[].purchases_count` | integer | Compras confirmadas del mes (recibidas y pendientes de recepción) |
+| `months[].totals[].amount` | string (2 decimales) | Importe neto de las líneas (subtotal menos descuento, sin impuestos) |
+| `months[].totals[].total_amount` | string (2 decimales) | Total de las compras, con impuestos |
+| `months[].products[].purchases_count` | integer | Compras en que aparece el producto |
+| `…products[].employees[]` | array | Quienes registraron las compras del producto, con `purchases_count` en lugar de `sales_count` |
+
+El CSV tiene las mismas columnas que el de la API 9, con `Compras` en lugar de `Ventas`.
+
+### Posibles errores
+
+| HTTP | Código | Motivo | Qué debe hacer el frontend |
+|---|---|---|---|
+| `404` | `BUSINESS_REPORTING.NOT_FOUND` | La empresa no existe, el usuario no tiene membresía `ACTIVE` o algún `branch_id` no es de la empresa | Volver a leer el contexto operativo |
+| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`INVALID_DATE_RANGE`, `PERIOD_TOO_LONG`, `DATE_IN_FUTURE`) | Período inválido; por ejemplo, `date_to` en un día que aún no llega | Corregir el período (hasta hoy) |
+| `422` | `BUSINESS_REPORTING.VALIDATION_ERROR` (`REQUIRED`, `INVALID_FORMAT`, `UNKNOWN_FIELD`) | Fechas ausentes o mal formadas, `limit` fuera de 1 a 100, `rank_by` desconocido, más de 100 `branch_id` o parámetro desconocido | Corregir la solicitud |
+| `403` | `BUSINESS_REPORTING.FORBIDDEN` | Falta `perm:business-reporting:purchases:read` o `perm:purchase:purchases:read` | Mostrar que faltan permisos y el `trace_id` |
+| `503` | `BUSINESS_REPORTING.DEPENDENCY_UNAVAILABLE` | Operational Context, Purchase, Commercial Relationship o Product Catalog no respondieron a tiempo (30 s en JSON para este reporte) | Reintentar; si persiste, pedir menos meses o usar `format=csv` (120 s) |
+
 ---
 
 ## Dependencias con otros módulos
 
-- [Ventas](ventas.md) produce las ventas `CONFIRMED` que alimentan las API 1 a 4; una venta anulada deja de contar en el período. No existe reporte por cliente: ninguna de las 411 operaciones agrupa ventas por `company_customer_id`; la relación con el cliente se consulta venta a venta en Ventas.
-- [Compras](compras.md) produce las compras confirmadas, recibidas y anuladas de las API 5 y 6; `purchase_id` abre el detalle de cada compra. Confirmar y recibir son pasos distintos: solo la categoría `RECEIVED` es mercancía en inventario.
+- [Ventas](ventas.md) produce las ventas `CONFIRMED` que alimentan las API 1 a 4 y 9; una venta anulada deja de contar en el período. No existe reporte por cliente: ninguna de las 411 operaciones agrupa ventas por `company_customer_id`; la relación con el cliente se consulta venta a venta en Ventas.
+- [Compras](compras.md) produce las compras confirmadas, recibidas y anuladas de las API 5 y 6 (y las confirmadas de la API 10); `purchase_id` abre el detalle de cada compra. Confirmar y recibir son pasos distintos: solo la categoría `RECEIVED` es mercancía en inventario.
 - [Inventario](inventario.md) produce los movimientos que explican las API 7 y 8; el kardex de Inventario da el detalle movimiento a movimiento, y las consultas de existencias actuales, productos bajo el mínimo e indicadores del tablero son de Product Inventory Query y están documentadas allí.
 - [Productos y precios](productos-y-precios.md) aporta el `company_product_id`, el código y el nombre de los productos, y Product Catalog la unidad base en la que se expresan las cantidades.
 - [Administración empresarial](administracion-empresarial.md): la membresía, la zona horaria de la empresa y de las sucursales (que fija el corte de los días) y los nombres de sucursal salen de Operational Context.

@@ -107,6 +107,7 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
 | 25 | `GET` | `/companies/{company_id}/purchase-history` | Historial de un documento del proveedor: todas sus compras | `perm:purchase:purchases:read` | `READ` | [Ver](#25-get-companiescompany_idpurchase-history) |
 | 26 | `POST` | `/companies/{company_id}/purchase-sequences:ensure-branch` | Dejar numeración a una sucursal (`OC-<código>` si no tiene) | `perm:purchase:purchase_sequences:create` | `WRITE` | [Ver](#26-post-companiescompany_idpurchase-sequencesensure-branch) |
 | 27 | `DELETE` | `/companies/{company_id}/purchase-sequences/{sequence_id}` | Descartar una secuencia que nunca se usó (deshacer el alta de una sucursal) | `perm:purchase:purchase_sequences:create` | `HIGH_RISK` | [Ver](#27-delete-companiescompany_idpurchase-sequencessequence_id) |
+| 28 | `GET` | `/companies/{company_id}/purchase-aggregates/by-product` | Compras efectivas agrupadas por producto, con totales | `perm:purchase:purchases:read` | `READ` | [Ver](#28-get-companiescompany_idpurchase-aggregatesby-product) |
 
 ## Objetos
 
@@ -2151,6 +2152,65 @@ Respuesta `204` sin cuerpo.
 
 Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Context lo toma como ya deshecho); `409 SEQUENCE_DISCARD_NOT_ALLOWED` («Solo se puede descartar una secuencia recién creada por el mismo usuario, sin cambios y que nunca asignó números ni la usa ninguna compra.»); `403 FORBIDDEN` sin el permiso; `403 OPERATIONAL_ACCESS_DENIED` o `404` sin membresía.
 
+### 28. `GET /companies/{company_id}/purchase-aggregates/by-product`
+
+| | |
+|---|---|
+| Clasificación | `READ` |
+| URL | `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchase-aggregates/by-product` |
+| Permiso | `perm:purchase:purchases:read` |
+| Alcance | Membresía `ACTIVE` en la empresa (sin asignación a la sucursal) |
+
+Agrupa por producto y moneda las compras efectivas del período: solo `CONFIRMED` (recibidas y pendientes de recepción); las anuladas y los borradores nunca cuentan. Es la fuente del reporte «Compras mes a mes» de [Business Reporting](business-reporting.md#12-get-companiescompany_idreportspurchases-by-month), que la llama una vez por mes.
+
+| Parámetro | Tipo | Obligatorio | Valores |
+|---|---|---|---|
+| `date_from`, `date_to` | date `AAAA-MM-DD` | Sí | Ambos incluidos, por `operation_date`; `date_to` ≥ `date_from` (`INVALID_DATE_RANGE`); máximo 1 096 días (`PERIOD_TOO_LONG`) |
+| `branch_id` | UUID, repetible | No | Máx. 100; sin él, toda la empresa |
+| `order_by` | `amount` \| `quantity_base` \| `purchases_count` | No (`amount`) | `amount` ordena por importe dentro de cada moneda; `quantity_base`, por cantidad en unidad base; `purchases_count`, por compras en que aparece el producto (en empate, por importe) |
+| `limit` | integer | No (20) | 1–100 |
+| `include_presentations` | boolean | No (`false`) | Agrega el desglose por presentación |
+| `include_employees` | boolean | No (`false`) | Agrega en `employees[]` quién registró las compras del producto: `application_user_id`, `name`, `document`, `quantity_base`, `amount`, `purchases_count`, de más a menos compras |
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchase-aggregates/by-product?date_from=2026-10-01&date_to=2026-10-31&limit=20' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`ByProductOut`; valores ilustrativos):
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "branch_ids": [],
+  "purchases_status": "CONFIRMED",
+  "order_by": "amount",
+  "items": [
+    {
+      "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+      "product_code": "A-001",
+      "product_name": "Acetaminofén 500 mg",
+      "currency_code": "COP",
+      "quantity_base": "4000.0000",
+      "amount": "1149640.00",
+      "purchases_count": 2,
+      "presentations": null
+    }
+  ],
+  "totals": [
+    {"currency_code": "COP", "purchases_count": 25, "amount": "19574122.70", "total_amount": "20422329.47"}
+  ]
+}
+```
+
+Cálculos: `quantity_base` = Σ `quantity × base_quantity_factor_snapshot`; `amount` = Σ (`subtotal − discount_amount`) de las líneas, sin impuestos; `purchases_count` = compras distintas que incluyen el producto. Código y nombre son los de la línea más reciente del período. `totals` cubre todas las compras efectivas del alcance (no solo los productos devueltos): `amount` es el neto de sus líneas y `total_amount` la suma de su `total`, con impuestos (igual a `effective_total` de la operación 24).
+
+Errores: `422 VALIDATION_ERROR` por fechas, `limit`, `order_by` o un parámetro desconocido; `403 FORBIDDEN` sin el permiso; `404` sin membresía en la empresa.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2183,8 +2243,8 @@ Errores: `404 NOT_FOUND` si la secuencia no existe en la empresa (Operational Co
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 26 (la 27 aún no está desplegada) |
-| Operaciones documentadas | 27 |
+| Operaciones en el OpenAPI desplegado | 26 (la 27 y la 28 aún no están desplegadas en esta URL) |
+| Operaciones documentadas | 28 |
 | Permisos contrastados con el código | Sí (`api/purchases.py`, `operations.py`, `lifecycle_events.py`, `sequences.py`, `purchase_reports.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/purchases.py`, `domain/lifecycle.py`, `domain/status.py`, OpenAPI desplegado) |
 | Verificado | Lista de compras ordenada por `operation_date` desc, `created_at` desc, `id`; `full_receipt_confirmed: false` → `422 FULL_RECEIPT_NOT_CONFIRMED`; `inventory_unit_cost` sin impuestos |
