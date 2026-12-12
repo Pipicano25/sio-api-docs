@@ -250,7 +250,13 @@ Ejemplo de respuesta `200` (`TopProductsOut`; valores ilustrativos):
 | Clasificación | `READ` |
 | URL | `https://sio-business-reporting-dev.onrender.com/api/v1/companies/{company_id}/reports/sales-by-branch` |
 | Permisos | `perm:business-reporting:sales_by_branch:read` + `perm:sales:sales:read` |
-| Parámetros propios | `branch_id` (UUID, repetible, máx. 100) |
+| Parámetros propios | `branch_id` (UUID, repetible, máx. 100), `include_products`, `products_rank_by`, `products_limit` |
+
+| Parámetro | Tipo | Requerido | Descripción |
+|---|---|---|---|
+| `include_products` | boolean | No (`false`) | Añade a cada sucursal sus productos más vendidos del período |
+| `products_rank_by` | `quantity` \| `amount` | No (`amount`) | Orden de los productos: cantidad en unidad base o importe |
+| `products_limit` | integer 1–100 | No (`20`) | Máximo de productos por sucursal |
 
 Ejemplo de solicitud (sin cuerpo):
 
@@ -297,6 +303,47 @@ Respuesta `200` (`SalesByBranchOut`; valores ilustrativos):
 ```
 
 Reglas: compara sucursales; las del alcance sin ventas aparecen con cero. `share_percentage` = total de la sucursal ÷ suma de los totales de **las sucursales de la respuesta** en la misma moneda × 100 (con un solo `branch_id` con ventas da `100`). Solo ventas `CONFIRMED` por `operation_date`.
+
+Con `include_products=true`, cada fila trae además `products` y `other_products_amount`. Sin la opción, esos campos no aparecen:
+
+```bash
+curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/sales-by-branch?date_from=2026-10-01&date_to=2026-10-19&include_products=true&products_limit=10' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Fragmento de una fila (valores ilustrativos):
+
+```json
+{
+  "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+  "branch_code": "SUC-001",
+  "branch_name": "Sucursal Centro",
+  "currency_code": "COP",
+  "sales_count": 210,
+  "total_amount": "3100000.00",
+  "share_percentage": "71.26",
+  "products": [
+    {
+      "rank": 1,
+      "company_product_id": "3f2a1b4c-5d6e-4f70-8a9b-0c1d2e3f4a5b",
+      "product_code": "A-001",
+      "product_name": "Acetaminofén 500 mg",
+      "base_unit": {"id": "6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d", "code": "TAB", "name": "Tableta"},
+      "quantity_base": "1250.0000",
+      "currency_code": "COP",
+      "amount": "625000.00",
+      "sales_count": 84,
+      "presentations": [
+        {"company_product_presentation_id": "1b2c3d4e-5f60-4718-8293-a4b5c6d7e8f9", "code": "CJ10", "name": "Caja x 10", "quantity": "100.0000", "quantity_base": "1000.0000", "amount": "500000.00"},
+        {"company_product_presentation_id": "2c3d4e5f-6071-4829-93a4-b5c6d7e8f9a0", "code": "UND", "name": "Unidad", "quantity": "250.0000", "quantity_base": "250.0000", "amount": "125000.00"}
+      ]
+    }
+  ],
+  "other_products_amount": "2475000.00"
+}
+```
+
+Cada producto trae la cantidad vendida en unidad base, el importe, en cuántas ventas apareció y el desglose por presentación (cantidad en la presentación y en unidad base, e importe). `other_products_amount` es el importe de los productos que quedaron fuera de `products_limit`; es `0.00` si están todos. Una sucursal sin ventas trae `products: []`. En `format=csv` sale una fila por sucursal y producto, una fila «Otros productos» por sucursal y las filas `TOTAL` por moneda. Para ver venta por venta con sus líneas, use `GET /companies/{company_id}/sales?include_lines=true` de Sales.
 
 ### 6. `GET /companies/{company_id}/branches/{branch_id}/reports/sales-by-branch`
 

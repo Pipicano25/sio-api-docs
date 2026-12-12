@@ -364,6 +364,9 @@ curl -X GET \
 | `branch_id` | UUID, repetible (≤ 100) | No | Compara solo esas sucursales; sin él, todas las `ACTIVE` de la empresa | UUID de una sucursal de la empresa, repetido por cada sucursal; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (una vez por sucursal) | `branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) (devuelve las empresas y sucursales del usuario; sus errores están en esa sección) o `items[].id` de la [API 6 de Administración empresarial](administracion-empresarial.md#6-consultar-las-sucursales-de-una-empresa) (lista las sucursales de la empresa; errores en esa sección) · guía [branch_id](../parametros/branch-id.md) |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `csv` | `&format=csv` | Interfaz |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
+| `include_products` | boolean | No; por defecto `false` | Añade a cada sucursal sus productos más vendidos, con presentaciones | Booleano; p. ej. `true` | `&include_products=true` | Interfaz |
+| `products_rank_by` | `quantity` \| `amount` | No; por defecto `amount` | Orden de los productos: cantidad en unidad base o importe | Uno de: `quantity`, `amount` | `&products_rank_by=quantity` | Interfaz |
+| `products_limit` | integer | No; por defecto `20` | Máximo de productos por sucursal | De `1` a `100`; p. ej. `50` | `&products_limit=50` | Interfaz |
 
 Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/sales-by-branch?date_from=2026-10-01&date_to=2026-10-19`
 
@@ -427,6 +430,8 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].total_amount` | string (2 decimales) | Total vendido |
 | `items[].share_percentage` | string (4 decimales) | Participación sobre la suma de las sucursales de la respuesta en esa moneda; `"0.0000"` si nadie vendió |
 | `totals[]` | array | Por moneda: `sales_count` y `total_amount` de todas las sucursales de la respuesta |
+| `items[].products[]` | array | Solo con `include_products=true`: productos más vendidos de la sucursal con `rank`, `product_code`, `product_name`, `base_unit`, `quantity_base` (unidad base), `amount`, `sales_count` y `presentations[]` (`code`, `name`, `quantity`, `quantity_base`, `amount`); `[]` si la sucursal no vendió |
+| `items[].other_products_amount` | string (2 decimales) | Solo con `include_products=true`: importe de los productos que quedaron fuera de `products_limit`; `"0.00"` si están todos |
 
 ### Posibles errores
 
