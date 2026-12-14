@@ -1731,6 +1731,7 @@ Ejemplo de respuesta `200` (`SequenceResponse`; valores ilustrativos):
 | `order_by` | `quantity_base` \| `amount` \| `sales_count` | No (`quantity_base`) | `sales_count` ordena por ventas en que aparece el producto (en empate, por importe) |
 | `limit` | integer | No (20) | 1–100 |
 | `include_presentations` | boolean | No (`false`) | Desglose por presentación |
+| `category_name` | string (1–120) | No | Búsqueda parcial: solo los productos cuya ficha global está en una categoría cuyo nombre contiene ese texto o en sus subcategorías (sin distinguir tildes ni mayúsculas); `totals` pasa a ser el de esas líneas y las ventas que tienen alguna; un nombre sin coincidencias devuelve listas vacías. Las categorías de cada producto se guardan 10 minutos |
 | `include_sellers` | boolean | No (`false`) | Desglose por vendedor en `sellers[]`: `seller_user_id`, `seller_name`, `seller_document`, `quantity_base`, `amount`, `sales_count`, de más a menos ventas. El vendedor es el guardado en la venta o, si no tiene, quien la registró |
 
 Ejemplo de solicitud (sin cuerpo):

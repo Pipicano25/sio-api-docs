@@ -57,7 +57,7 @@ curl -X GET \
 
 Devuelve el ranking de los productos más vendidos de la empresa en el período, por cantidad vendida en unidad base (por defecto) o por importe, con el número de ventas de cada producto y, si se pide, el desglose por presentación. Sirve para decidir compras, promociones y espacio en estantería.
 
-Efectos verificados en el código: solo cuenta ventas `CONFIRMED` por `operation_date` (las anuladas se excluyen); Sales ordena y limita el ranking y Business Reporting solo completa la unidad base de cada producto. Nunca suma cantidades de productos distintos: si los productos del ranking tienen unidades base diferentes, `mixed_base_units` es `true` y conviene comparar por `amount`. Sin `branch_id` abarca todas las sucursales `ACTIVE` de la empresa; con `branch_id` (repetible) solo esas. Si Sales devuelve un producto que Commercial Relationship no reconoce como de la empresa, el reporte no se entrega (`503`).
+Efectos verificados en el código: cada producto trae siempre su desglose por presentación; con `category_name` solo entran los productos vendidos de las categorías cuyo nombre contiene ese texto o de sus subcategorías (las categorías de cada producto se guardan 10 minutos). Solo cuenta ventas `CONFIRMED` por `operation_date` (las anuladas se excluyen); Sales ordena y limita el ranking y Business Reporting solo completa la unidad base de cada producto. Nunca suma cantidades de productos distintos: si los productos del ranking tienen unidades base diferentes, `mixed_base_units` es `true` y conviene comparar por `amount`. Sin `branch_id` abarca todas las sucursales `ACTIVE` de la empresa; con `branch_id` (repetible) solo esas. Si Sales devuelve un producto que Commercial Relationship no reconoce como de la empresa, el reporte no se entrega (`503`).
 
 Antes necesita: `company_id` con membresía `ACTIVE` y el período. Opcionalmente los `branch_id` a comparar.
 
@@ -65,7 +65,7 @@ Antes necesita: `company_id` con membresía `ACTIVE` y el período. Opcionalment
 
 ```bash
 curl -X GET \
-  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&include_presentations=true&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7' \
+  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&category_name=Medicamento&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7' \
   -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
   -H 'Accept: application/json'
 ```
@@ -86,12 +86,13 @@ curl -X GET \
 | `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking: cantidad en unidad base o importe vendido | Uno de: `quantity` (por defecto), `amount`; p. ej. `amount` | `&rank_by=amount` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos del ranking | Entero de `1` a `100`; p. ej. `10` | `&limit=10` | Interfaz |
-| `include_presentations` | boolean | No; por defecto `false` | Añade a cada producto el desglose `presentations[]` | Booleano: `true` o `false`; p. ej. `true` | `&include_presentations=true` | Interfaz |
+| `category_name` | string (1–120) | No | Búsqueda parcial: solo los productos de las categorías cuyo nombre contiene ese texto y de sus subcategorías; no distingue tildes ni mayúsculas | Parte del nombre de una categoría; p. ej. `medic` (Medicamento, Medicamento homeopático…) o `cosmetico` | `&category_name=Medicamento` | Selector de categorías de la interfaz |
+| `include_presentations` | boolean | No | **Obsoleto**: se acepta pero se ignora; `presentations[]` viene siempre | `true` o `false` (sin efecto) | No enviarlo | — |
 | `branch_id` | UUID, repetible (≤ 100) | No | Limita el reporte a esas sucursales; sin él, todas las `ACTIVE` de la empresa | UUID de una sucursal de la empresa, repetido por cada sucursal; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (una vez por sucursal: `&branch_id=…&branch_id=…`) | `branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) (devuelve las empresas y sucursales del usuario; sus errores están en esa sección) o `items[].id` de la [API 6 de Administración empresarial](administracion-empresarial.md#6-consultar-las-sucursales-de-una-empresa) (lista las sucursales de la empresa; errores en esa sección) · guía [branch_id](../parametros/branch-id.md) |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `csv` | `&format=csv` | Interfaz (botón de exportar) |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: antepone la marca de orden de bytes UTF-8 | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
 
-Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&include_presentations=true&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7`
+Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&category_name=Medicamento&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7`
 
 **Encabezados:** `Authorization` (obligatorio) y `Accept: application/json` (opcional).
 
@@ -113,7 +114,9 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
     "date_basis": "operation_date",
     "rank_by": "amount"
   },
-  "branch_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  "branch_ids": [
+    "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  ],
   "mixed_base_units": false,
   "items": [
     {
@@ -164,8 +167,9 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].quantity_base` | string (4 decimales) | Cantidad vendida en unidad base |
 | `items[].currency_code`, `amount` | string, string (2 decimales) | Moneda e importe vendido del producto |
 | `items[].sales_count` | integer | Número de ventas confirmadas que incluyeron el producto |
-| `items[].presentations[]` | array \| null | Solo con `include_presentations=true`: por presentación, `company_product_presentation_id`, `code`, `name`, `quantity` (en la unidad de la presentación), `quantity_base` y `amount`; los tres primeros pueden ser `null` si la venta no guardó la presentación |
-| `totals[]` | array | Por moneda: `amount` total vendido y `sales_count` de **todas** las ventas del período en el alcance, no solo de los productos listados |
+| `items[].presentations[]` | array | Siempre: por presentación, `company_product_presentation_id`, `code`, `name`, `quantity` (en la unidad de la presentación), `quantity_base` y `amount`; los tres primeros pueden ser `null` si la venta no guardó la presentación |
+| `totals[]` | array | Por moneda: `amount` total vendido y `sales_count` de **todas** las ventas del período en el alcance, no solo de los productos listados ; con `category_name`, el importe de los productos de esa categoría y las ventas que tienen alguno |
+| `criteria.category_name` | string | Solo si se pidió `category_name`: el nombre tal como se envió |
 
 ### Posibles errores
 
@@ -231,7 +235,7 @@ Antes necesita: `company_id`, el `branch_id` de la sucursal y el período.
 
 ```bash
 curl -X GET \
-  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=quantity&limit=20&include_presentations=false' \
+  'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=quantity&limit=20' \
   -H 'Authorization: Bearer TU_ACCESS_TOKEN' \
   -H 'Accept: application/json'
 ```
@@ -253,11 +257,12 @@ curl -X GET \
 | `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking | Uno de: `quantity` (por defecto), `amount`; p. ej. `quantity` | `&rank_by=quantity` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos | Entero de `1` a `100`; p. ej. `20` | `&limit=20` | Interfaz |
-| `include_presentations` | boolean | No; por defecto `false` | Añade el desglose `presentations[]` | Booleano: `true` o `false`; p. ej. `false` | `&include_presentations=false` | Interfaz |
+| `category_name` | string (1–120) | No | Búsqueda parcial en el nombre de la categoría, con sus subcategorías; sin tildes ni mayúsculas | Parte del nombre; p. ej. `Cosmético` | `&category_name=Cosm%C3%A9tico` | Selector de categorías de la interfaz |
+| `include_presentations` | boolean | No | **Obsoleto**: se ignora; `presentations[]` viene siempre | `true` o `false` (sin efecto) | No enviarlo | — |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `json` | `&format=json` | Interfaz |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
 
-Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=quantity&limit=20&include_presentations=false`
+Los parámetros de consulta se agregan al final de la URL: el primero después de `?` y los siguientes unidos con `&`; se envían solo los que se necesiten, en cualquier orden, y los valores con espacios, tildes o símbolos deben codificarse (por ejemplo `Pérez` → `P%C3%A9rez`). URL armada del ejemplo anterior: `https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/branches/7c9e6679-7425-40de-944b-e07fc1f90ae7/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=quantity&limit=20`
 
 No se admite `branch_id` como parámetro de consulta en esta ruta (`422 UNKNOWN_FIELD`).
 
@@ -281,7 +286,9 @@ No se admite `branch_id` como parámetro de consulta en esta ruta (`422 UNKNOWN_
     "date_basis": "operation_date",
     "rank_by": "quantity"
   },
-  "branch_ids": ["7c9e6679-7425-40de-944b-e07fc1f90ae7"],
+  "branch_ids": [
+    "7c9e6679-7425-40de-944b-e07fc1f90ae7"
+  ],
   "mixed_base_units": false,
   "items": [
     {
@@ -298,7 +305,16 @@ No se admite `branch_id` como parámetro de consulta en esta ruta (`422 UNKNOWN_
       "currency_code": "COP",
       "amount": "960000.00",
       "sales_count": 85,
-      "presentations": null
+      "presentations": [
+        {
+          "company_product_presentation_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+          "code": "UN",
+          "name": "Unidad",
+          "quantity": "1200.0000",
+          "quantity_base": "1200.0000",
+          "amount": "960000.00"
+        }
+      ]
     }
   ],
   "totals": [
@@ -314,7 +330,7 @@ No se admite `branch_id` como parámetro de consulta en esta ruta (`422 UNKNOWN_
 | Campo | Tipo | Significado para el frontend |
 |---|---|---|
 | `branch_ids` | UUID[] | Siempre la sucursal de la ruta |
-| `items[].presentations` | null | `null` cuando no se pidió `include_presentations=true` |
+| `items[].presentations[]` | array | Siempre, como en la API 1 |
 | Resto de campos | — | Igual que en la [API 1](#1-productos-más-vendidos-de-la-empresa) |
 
 ### Posibles errores

@@ -132,11 +132,12 @@ Parámetros propios (además de los comunes):
 |---|---|---|---|
 | `rank_by` | `quantity` \| `amount` | No (`quantity`) | Ranking por cantidad en unidad base o por importe |
 | `limit` | integer | No (20) | 1–100 filas |
-| `include_presentations` | boolean | No (`false`) | Añade el desglose por presentación en cada producto |
+| `category_name` | string (1–120) | No | Búsqueda parcial: solo los productos de las categorías cuyo nombre contiene ese texto y de sus subcategorías, sin distinguir tildes ni mayúsculas (`medic` encuentra «Medicamento», «Medicamento homeopático», etc.); `totals` pasa a ser el de esos productos |
+| `include_presentations` | boolean | No | **Obsoleto**: se acepta pero se ignora; el desglose por presentación viene siempre |
 | `branch_id` | UUID, repetible | No | Máx. 100 |
 
 ```bash
-curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&include_presentations=true' \
+curl -sS 'https://sio-business-reporting-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/reports/top-selling-products?date_from=2026-10-01&date_to=2026-10-19&rank_by=amount&limit=10&category_name=Medicamento' \
   -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
@@ -181,7 +182,7 @@ Respuesta `200` (`TopProductsOut`; valores ilustrativos):
 }
 ```
 
-Reglas de negocio: solo ventas `CONFIRMED` por `operation_date`; las anuladas se excluyen. Nunca se suman cantidades de productos distintos; `mixed_base_units: true` avisa de que el ranking compara productos con unidades base distintas. Los importes se agrupan por moneda. `presentations` es `null` salvo con `include_presentations=true`. Dependencias: Operational Context, Sales, Commercial Relationship y Product Catalog (nombres, códigos y unidades).
+Reglas de negocio: solo ventas `CONFIRMED` por `operation_date`; las anuladas se excluyen. Nunca se suman cantidades de productos distintos; `mixed_base_units: true` avisa de que el ranking compara productos con unidades base distintas. Los importes se agrupan por moneda. `presentations` viene siempre. Con `category_name` solo entran los productos vendidos cuya ficha global está en una categoría que contiene ese texto o en una de sus subcategorías (`criteria.category_name` repite el nombre pedido); un nombre sin coincidencias devuelve `items` y `totals` vacíos. Las categorías de cada producto se guardan 10 minutos en Sales: un producto recién asociado puede tardar ese tiempo en aparecer. Dependencias: Operational Context, Sales, Commercial Relationship y Product Catalog (nombres, códigos y unidades).
 
 ### 4. `GET /companies/{company_id}/branches/{branch_id}/reports/top-selling-products`
 
