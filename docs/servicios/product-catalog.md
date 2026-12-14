@@ -1694,7 +1694,7 @@ Códigos HTTP:
 | Alcance | Global (catálogo compartido por todas las empresas) |
 | Cabeceras | `Authorization` |
 
-Notas: Filtros `status`, `code`, `search`, `parent_category_id`, `root_only` (boolean), paginación. Para un árbol: `root_only=true` y después la operación 22
+Notas: Filtros `status`, `code`, `search` (busca el texto al inicio de una palabra del nombre, sin tildes ni mayúsculas: `tos` encuentra «Preparados para la tos» pero no «Alimentos»), `parent_category_id`, `root_only` (boolean), paginación. Para un árbol: `root_only=true` y después la operación 22
 
 Parámetros:
 

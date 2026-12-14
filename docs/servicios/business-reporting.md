@@ -132,8 +132,10 @@ Parámetros propios (además de los comunes):
 |---|---|---|---|
 | `rank_by` | `quantity` \| `amount` | No (`quantity`) | Ranking por cantidad en unidad base o por importe |
 | `limit` | integer | No (20) | 1–100 filas |
-| `category_name` | string (1–120) | No | Búsqueda parcial: solo los productos de las categorías cuyo nombre contiene ese texto y de sus subcategorías, sin distinguir tildes ni mayúsculas (`medic` encuentra «Medicamento», «Medicamento homeopático», etc.); `totals` pasa a ser el de esos productos |
+| `category_name` | string (1–120) | No | Inicio de palabra: solo los productos de las categorías en cuyo nombre ese texto empieza una palabra y de sus subcategorías, sin distinguir tildes ni mayúsculas (`medic` encuentra «Medicamento» y «Dispositivo médico»; `tos` no encuentra «Alimentos»); `totals` pasa a ser el de esos productos |
 | `include_presentations` | boolean | No | **Obsoleto**: se acepta pero se ignora; el desglose por presentación viene siempre |
+| `include_branches` | boolean | No (**`true`**) | `branches[]` de cada producto: lo vendido en cada sucursal (`branch_code`, `branch_name`, cantidad, importe, ventas y `share_percentage` sobre el importe del producto), de mayor a menor importe; `false` lo quita |
+| `include_employees` | boolean | No (**`true`**) | `employees[]` de cada producto: lo vendido por cada empleado (nombre y documento guardados en la venta, cantidad, importe, ventas), de más a menos ventas; `false` lo quita |
 | `branch_id` | UUID, repetible | No | Máx. 100 |
 
 ```bash
@@ -171,8 +173,38 @@ Respuesta `200` (`TopProductsOut`; valores ilustrativos):
           "name": "Unidad",
           "quantity": "1200",
           "quantity_base": "1200",
-          "amount": "960000.00"
+          "amount": "960000.00",
+          "sales_count": 85,
+          "branches": [
+            {
+              "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "branch_code": "PPAL", "branch_name": "Sede principal",
+              "quantity": "1200.0000", "quantity_base": "1200.0000", "amount": "960000.00", "sales_count": 85, "share_percentage": "100.0000",
+              "employees": [
+                {"application_user_id": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c", "name": "Ana Pérez", "document": "1010101010", "quantity": "700.0000", "quantity_base": "700.0000", "amount": "560000.00", "sales_count": 50},
+                {"application_user_id": null, "name": "Luis Gómez", "document": "2020202020", "quantity": "500.0000", "quantity_base": "500.0000", "amount": "400000.00", "sales_count": 35}
+              ]
+            }
+          ]
         }
+      ],
+      "brand_name": "Genfar",
+      "barcode": "7702605100018",
+      "categories": [
+        {"id": "0a1a164d-b834-4ea1-8413-d5b6fc5b5ef3", "code": "MEDICAMENTO-VENTA-LIBRE", "name": "Medicamento de venta libre", "is_primary": true},
+        {"id": "6b3d2a1c-9e8f-4a7b-8c6d-5e4f3a2b1c0d", "code": "NEC-DOLOR-Y-FIEBRE", "name": "Dolor y fiebre", "is_primary": false}
+      ],
+      "share_percentage": "22.0690",
+      "average_unit_price": "800.00",
+      "first_sale_date": "2026-10-01",
+      "last_sale_date": "2026-10-19",
+      "customers_count": 64,
+      "returned_quantity_base": "12.0000",
+      "branches": [
+        {"branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "branch_code": "PPAL", "branch_name": "Sede principal", "quantity_base": "1200.0000", "amount": "960000.00", "sales_count": 85, "share_percentage": "100.0000"}
+      ],
+      "employees": [
+        {"application_user_id": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c", "name": "Ana Pérez", "document": "1010101010", "quantity_base": "700.0000", "amount": "560000.00", "sales_count": 50},
+        {"application_user_id": null, "name": "Luis Gómez", "document": "2020202020", "quantity_base": "500.0000", "amount": "400000.00", "sales_count": 35}
       ]
     }
   ],
@@ -182,7 +214,7 @@ Respuesta `200` (`TopProductsOut`; valores ilustrativos):
 }
 ```
 
-Reglas de negocio: solo ventas `CONFIRMED` por `operation_date`; las anuladas se excluyen. Nunca se suman cantidades de productos distintos; `mixed_base_units: true` avisa de que el ranking compara productos con unidades base distintas. Los importes se agrupan por moneda. `presentations` viene siempre. Con `category_name` solo entran los productos vendidos cuya ficha global está en una categoría que contiene ese texto o en una de sus subcategorías (`criteria.category_name` repite el nombre pedido); un nombre sin coincidencias devuelve `items` y `totals` vacíos. Las categorías de cada producto se guardan 10 minutos en Sales: un producto recién asociado puede tardar ese tiempo en aparecer. Dependencias: Operational Context, Sales, Commercial Relationship y Product Catalog (nombres, códigos y unidades).
+Reglas de negocio: solo ventas `CONFIRMED` por `operation_date`; las anuladas se excluyen. Nunca se suman cantidades de productos distintos; `mixed_base_units: true` avisa de que el ranking compara productos con unidades base distintas. Los importes se agrupan por moneda. `presentations` viene siempre. Para analizar, cada producto trae además `brand_name`, `barcode` (código de barras principal) y `categories[]` (todas sus categorías del catálogo, la principal primero: incluye las de «Grupo terapéutico» y «Necesidad»), `share_percentage` (importe del producto ÷ `totals.amount` de su moneda × 100), `average_unit_price` (importe ÷ cantidad en unidad base), `first_sale_date` y `last_sale_date` (primera y última venta en el período), `customers_count` (clientes distintos) y `returned_quantity_base` (unidades base devueltas en el período, ya descontadas de `quantity_base`). Cada presentación de `presentations[]` trae también sus propios `branches[]` (con `share_percentage` sobre el importe de la presentación) y, dentro de cada sucursal, sus `employees[]`: quién vendió esa presentación en esa sede. Todo con `quantity` en la unidad de la presentación (cuántas cajas, unidades…). Cada presentación trae también su `sales_count` (ventas que la incluyeron). Con `include_employees=false` no vienen empleados y con `include_branches=false` no viene el desglose por sede de las presentaciones (los empleados del producto siguen en `items[].employees[]`). El CSV agrega esas columnas después de `ID producto`, con las sucursales y los empleados resumidos en una celda cada uno (`Nombre: importe (ventas)`) y dos celdas más por presentación: sedes (`Presentación [Sede: cantidad (ventas); …]`) y empleados por sede (`Presentación [Sede / Empleado: cantidad (ventas); …]`). Con `category_name` solo entran los productos vendidos cuya ficha global está en una categoría que contiene ese texto o en una de sus subcategorías (`criteria.category_name` repite el nombre pedido); un nombre sin coincidencias devuelve `items` y `totals` vacíos. Las categorías de cada producto se guardan 10 minutos en Sales: un producto recién asociado puede tardar ese tiempo en aparecer. Dependencias: Operational Context, Sales, Commercial Relationship y Product Catalog (nombres, códigos y unidades).
 
 ### 4. `GET /companies/{company_id}/branches/{branch_id}/reports/top-selling-products`
 

@@ -57,7 +57,7 @@ curl -X GET \
 
 Devuelve el ranking de los productos más vendidos de la empresa en el período, por cantidad vendida en unidad base (por defecto) o por importe, con el número de ventas de cada producto y, si se pide, el desglose por presentación. Sirve para decidir compras, promociones y espacio en estantería.
 
-Efectos verificados en el código: cada producto trae siempre su desglose por presentación; con `category_name` solo entran los productos vendidos de las categorías cuyo nombre contiene ese texto o de sus subcategorías (las categorías de cada producto se guardan 10 minutos). Solo cuenta ventas `CONFIRMED` por `operation_date` (las anuladas se excluyen); Sales ordena y limita el ranking y Business Reporting solo completa la unidad base de cada producto. Nunca suma cantidades de productos distintos: si los productos del ranking tienen unidades base diferentes, `mixed_base_units` es `true` y conviene comparar por `amount`. Sin `branch_id` abarca todas las sucursales `ACTIVE` de la empresa; con `branch_id` (repetible) solo esas. Si Sales devuelve un producto que Commercial Relationship no reconoce como de la empresa, el reporte no se entrega (`503`).
+Efectos verificados en el código: cada producto trae siempre su desglose por presentación; con `category_name` solo entran los productos vendidos de las categorías en cuyo nombre ese texto empieza una palabra o de sus subcategorías (las categorías de cada producto se guardan 10 minutos). Solo cuenta ventas `CONFIRMED` por `operation_date` (las anuladas se excluyen); Sales ordena y limita el ranking y Business Reporting completa con Product Catalog la unidad base, la marca, el código de barras y las categorías de cada producto, y con Operational Context el nombre de cada sucursal. Nunca suma cantidades de productos distintos: si los productos del ranking tienen unidades base diferentes, `mixed_base_units` es `true` y conviene comparar por `amount`. Sin `branch_id` abarca todas las sucursales `ACTIVE` de la empresa; con `branch_id` (repetible) solo esas. Si Sales devuelve un producto que Commercial Relationship no reconoce como de la empresa, el reporte no se entrega (`503`).
 
 Antes necesita: `company_id` con membresía `ACTIVE` y el período. Opcionalmente los `branch_id` a comparar.
 
@@ -86,8 +86,10 @@ curl -X GET \
 | `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking: cantidad en unidad base o importe vendido | Uno de: `quantity` (por defecto), `amount`; p. ej. `amount` | `&rank_by=amount` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos del ranking | Entero de `1` a `100`; p. ej. `10` | `&limit=10` | Interfaz |
-| `category_name` | string (1–120) | No | Búsqueda parcial: solo los productos de las categorías cuyo nombre contiene ese texto y de sus subcategorías; no distingue tildes ni mayúsculas | Parte del nombre de una categoría; p. ej. `medic` (Medicamento, Medicamento homeopático…) o `cosmetico` | `&category_name=Medicamento` | Selector de categorías de la interfaz |
+| `category_name` | string (1–120) | No | Inicio de palabra: solo los productos de las categorías en cuyo nombre ese texto empieza una palabra y de sus subcategorías; no distingue tildes ni mayúsculas (`tos` no encuentra «Alimentos») | Inicio de una palabra del nombre de una categoría; p. ej. `medic` (Medicamento, Dispositivo médico…) o `cosmetico` | `&category_name=Medicamento` | Selector de categorías de la interfaz |
 | `include_presentations` | boolean | No | **Obsoleto**: se acepta pero se ignora; `presentations[]` viene siempre | `true` o `false` (sin efecto) | No enviarlo | — |
+| `include_branches` | boolean | No (`true`) | Desglose de cada producto por sucursal en `branches[]` | `false` para quitarlo | `&include_branches=false` | Interruptor «Ver por sucursal» |
+| `include_employees` | boolean | No (`true`) | Desglose de cada producto por empleado en `employees[]` | `false` para quitarlo | `&include_employees=false` | Interruptor «Ver por empleado» |
 | `branch_id` | UUID, repetible (≤ 100) | No | Limita el reporte a esas sucursales; sin él, todas las `ACTIVE` de la empresa | UUID de una sucursal de la empresa, repetido por cada sucursal; p. ej. `7c9e6679-7425-40de-944b-e07fc1f90ae7` | `&branch_id=7c9e6679-7425-40de-944b-e07fc1f90ae7` (una vez por sucursal: `&branch_id=…&branch_id=…`) | `branches[].branch_id` de la [API 5 de Acceso y contexto operativo](acceso-y-contexto-operativo.md#5-consultar-las-empresas-y-sucursales-del-usuario) (devuelve las empresas y sucursales del usuario; sus errores están en esa sección) o `items[].id` de la [API 6 de Administración empresarial](administracion-empresarial.md#6-consultar-las-sucursales-de-una-empresa) (lista las sucursales de la empresa; errores en esa sección) · guía [branch_id](../parametros/branch-id.md) |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `csv` | `&format=csv` | Interfaz (botón de exportar) |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: antepone la marca de orden de bytes UTF-8 | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
@@ -140,7 +142,74 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
           "name": "Unidad",
           "quantity": "1200.0000",
           "quantity_base": "1200.0000",
-          "amount": "960000.00"
+          "amount": "960000.00",
+          "sales_count": 85,
+          "branches": [
+            {
+              "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+              "branch_code": "PPAL",
+              "branch_name": "Sede principal",
+              "quantity": "1200.0000",
+              "quantity_base": "1200.0000",
+              "amount": "960000.00",
+              "sales_count": 85,
+              "share_percentage": "100.0000",
+              "employees": [
+                {
+                  "application_user_id": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+                  "name": "Ana Pérez",
+                  "document": "1010101010",
+                  "quantity": "700.0000",
+                  "quantity_base": "700.0000",
+                  "amount": "560000.00",
+                  "sales_count": 50
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "brand_name": "Genfar",
+      "barcode": "7702605100018",
+      "categories": [
+        {
+          "id": "0a1a164d-b834-4ea1-8413-d5b6fc5b5ef3",
+          "code": "MEDICAMENTO-VENTA-LIBRE",
+          "name": "Medicamento de venta libre",
+          "is_primary": true
+        },
+        {
+          "id": "6b3d2a1c-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
+          "code": "NEC-DOLOR-Y-FIEBRE",
+          "name": "Dolor y fiebre",
+          "is_primary": false
+        }
+      ],
+      "share_percentage": "22.0690",
+      "average_unit_price": "800.00",
+      "first_sale_date": "2026-10-01",
+      "last_sale_date": "2026-10-19",
+      "customers_count": 64,
+      "returned_quantity_base": "12.0000",
+      "branches": [
+        {
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "branch_code": "PPAL",
+          "branch_name": "Sede principal",
+          "quantity_base": "1200.0000",
+          "amount": "960000.00",
+          "sales_count": 85,
+          "share_percentage": "100.0000"
+        }
+      ],
+      "employees": [
+        {
+          "application_user_id": "3f2a9c1e-7b4d-4e8a-9c6f-1d2e3f4a5b6c",
+          "name": "Ana Pérez",
+          "document": "1010101010",
+          "quantity_base": "700.0000",
+          "amount": "560000.00",
+          "sales_count": 50
         }
       ]
     }
@@ -168,6 +237,18 @@ Los parámetros de consulta se agregan al final de la URL: el primero después d
 | `items[].currency_code`, `amount` | string, string (2 decimales) | Moneda e importe vendido del producto |
 | `items[].sales_count` | integer | Número de ventas confirmadas que incluyeron el producto |
 | `items[].presentations[]` | array | Siempre: por presentación, `company_product_presentation_id`, `code`, `name`, `quantity` (en la unidad de la presentación), `quantity_base` y `amount`; los tres primeros pueden ser `null` si la venta no guardó la presentación |
+| `items[].presentations[].branches[]` | array \| null | Lo vendido de **esa presentación** en cada sucursal: `branch_code`, `branch_name`, `quantity` (en la unidad de la presentación: cuántas cajas, unidades…), `quantity_base`, `amount`, `sales_count` y `share_percentage` sobre el importe de la presentación; `null` con `include_branches=false` |
+| `items[].presentations[].branches[].employees[]` | array \| null | Quién vendió **esa presentación en esa sede**: `name`, `document`, `quantity` (en la unidad de la presentación), `quantity_base`, `amount`, `sales_count`; `null` con `include_employees=false` |
+| `items[].presentations[].sales_count` | integer | Ventas confirmadas que incluyeron esa presentación |
+| `items[].brand_name`, `barcode` | string \| null | Marca y código de barras principal del producto en el catálogo |
+| `items[].categories[]` | array | Todas las categorías del producto (`id`, `code`, `name`, `is_primary`), la principal primero; incluye las de «Grupo terapéutico» y «Necesidad». Sirve para agrupar o filtrar en pantalla |
+| `items[].share_percentage` | string (4 decimales) | Participación del producto: su `amount` ÷ `totals.amount` de su moneda × 100 |
+| `items[].average_unit_price` | string (2 decimales) \| null | Precio promedio por unidad base: `amount` ÷ `quantity_base`; `null` si la cantidad neta es 0 |
+| `items[].first_sale_date`, `last_sale_date` | date \| null | Primera y última venta del producto en el período |
+| `items[].customers_count` | integer \| null | Clientes distintos que lo compraron en el período |
+| `items[].returned_quantity_base` | string (4 decimales) \| null | Unidades base devueltas en el período (ya descontadas de `quantity_base`) |
+| `items[].branches[]` | array \| null | Por sucursal (`branch_id`, `branch_code`, `branch_name`, `quantity_base`, `amount`, `sales_count`, `share_percentage` sobre el importe del producto), de mayor a menor importe; `null` con `include_branches=false` |
+| `items[].employees[]` | array \| null | Por empleado (`application_user_id`, `name`, `document`, `quantity_base`, `amount`, `sales_count`), de más a menos ventas; `null` con `include_employees=false` |
 | `totals[]` | array | Por moneda: `amount` total vendido y `sales_count` de **todas** las ventas del período en el alcance, no solo de los productos listados ; con `category_name`, el importe de los productos de esa categoría y las ventas que tienen alguno |
 | `criteria.category_name` | string | Solo si se pidió `category_name`: el nombre tal como se envió |
 
@@ -257,8 +338,10 @@ curl -X GET \
 | `date_to` | date | Sí | Último día del período (incluido); no anterior a `date_from`, no futuro, período ≤ 1 096 días | Fecha `AAAA-MM-DD`; p. ej. `2026-10-19` | `&date_to=2026-10-19` | Selector de fechas de la interfaz |
 | `rank_by` | `quantity` \| `amount` | No; por defecto `quantity` | Criterio del ranking | Uno de: `quantity` (por defecto), `amount`; p. ej. `quantity` | `&rank_by=quantity` | Interfaz |
 | `limit` | integer 1–100 | No; por defecto `20` | Número máximo de productos | Entero de `1` a `100`; p. ej. `20` | `&limit=20` | Interfaz |
-| `category_name` | string (1–120) | No | Búsqueda parcial en el nombre de la categoría, con sus subcategorías; sin tildes ni mayúsculas | Parte del nombre; p. ej. `Cosmético` | `&category_name=Cosm%C3%A9tico` | Selector de categorías de la interfaz |
+| `category_name` | string (1–120) | No | Inicio de una palabra del nombre de la categoría, con sus subcategorías; sin tildes ni mayúsculas | Inicio de una palabra del nombre; p. ej. `Cosmético` | `&category_name=Cosm%C3%A9tico` | Selector de categorías de la interfaz |
 | `include_presentations` | boolean | No | **Obsoleto**: se ignora; `presentations[]` viene siempre | `true` o `false` (sin efecto) | No enviarlo | — |
+| `include_branches` | boolean | No (`true`) | Desglose por sucursal en `branches[]` (aquí solo esa sucursal) | `false` para quitarlo | `&include_branches=false` | — |
+| `include_employees` | boolean | No (`true`) | Desglose por empleado en `employees[]` | `false` para quitarlo | `&include_employees=false` | Interruptor «Ver por empleado» |
 | `format` | `json` \| `csv` | No; por defecto `json` | Formato de la respuesta | Uno de: `json` (por defecto), `csv`; p. ej. `json` | `&format=json` | Interfaz |
 | `bom` | boolean | No; por defecto `true` | Solo con `csv`: marca de orden de bytes | Booleano: `true` o `false`; p. ej. `true` | `&bom=true` | Interfaz |
 
