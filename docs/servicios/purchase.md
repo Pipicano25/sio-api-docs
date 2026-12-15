@@ -108,6 +108,7 @@ curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400
 | 26 | `POST` | `/companies/{company_id}/purchase-sequences:ensure-branch` | Dejar numeración a una sucursal (`OC-<código>` si no tiene) | `perm:purchase:purchase_sequences:create` | `WRITE` | [Ver](#26-post-companiescompany_idpurchase-sequencesensure-branch) |
 | 27 | `DELETE` | `/companies/{company_id}/purchase-sequences/{sequence_id}` | Descartar una secuencia que nunca se usó (deshacer el alta de una sucursal) | `perm:purchase:purchase_sequences:create` | `HIGH_RISK` | [Ver](#27-delete-companiescompany_idpurchase-sequencessequence_id) |
 | 28 | `GET` | `/companies/{company_id}/purchase-aggregates/by-product` | Compras efectivas agrupadas por producto, con totales | `perm:purchase:purchases:read` | `READ` | [Ver](#28-get-companiescompany_idpurchase-aggregatesby-product) |
+| 29 | `GET` | `/companies/{company_id}/purchase-aggregates/by-status` | Compras por estado (borrador, pendiente de recibir, recibida, anulada): resumen, etapa y las más recientes | `perm:purchase:purchases:read` | `READ` | [Ver](#29-get-companiescompany_idpurchase-aggregatesby-status) |
 
 ## Objetos
 
@@ -2211,6 +2212,249 @@ Cálculos: `quantity_base` = Σ `quantity × base_quantity_factor_snapshot`; `am
 
 Errores: `422 VALIDATION_ERROR` por fechas, `limit`, `order_by` o un parámetro desconocido; `403 FORBIDDEN` sin el permiso; `404` sin membresía en la empresa.
 
+### 29. `GET /companies/{company_id}/purchase-aggregates/by-status`
+
+`READ`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchase-aggregates/by-status`; permiso `perm:purchase:purchases:read` y membresía en la empresa. Resumen de las compras por estado (`state`), siempre los cuatro y en este orden, aunque alguno tenga 0 compras:
+
+| `state` | Significado |
+|---|---|
+| `DRAFT` | Borrador |
+| `PENDING_RECEIPT` | Confirmada, pero la mercancía aún no se ha recibido |
+| `RECEIVED` | Confirmada y recibida: la mercancía ya está en la empresa |
+| `CANCELLED` | Anulada (aunque se hubiera recibido) |
+ Como el [listado](#4-get-companiescompany_idpurchases), cuenta solo la última compra de cada documento del proveedor (`supplier_document_number`); las compras sin documento cuentan cada una.
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| `date_from` | date | No | Desde esa `operation_date` (incluida); sin ella, sin límite |
+| `date_to` | date | No | Hasta esa `operation_date` (incluida); no puede ser anterior a `date_from` (`422 INVALID_DATE_RANGE`) |
+| `branch_id` | UUID (repetible) | No | Solo esas sucursales |
+| `latest` | integer (0–50) | No (`50`) | Compras más recientes por estado en `latest[]`; `0` deja solo el resumen |
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchase-aggregates/by-status?date_from=2026-10-01&date_to=2026-10-31&latest=1' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`ByStatusOut`): en `statuses[]`, por estado, `state`, `purchases_count`, `received_count` (con recepción física; en `CANCELLED`, las que se recibieron antes de anularse), `first_operation_date` y `last_operation_date`, `totals[]` por moneda (Σ `subtotal`, `discount_total`, `tax_total` y `total`), `last_events[]` (compras por su último evento logístico: `ORDERED`, `SUPPLIER_DISPATCHED`, `ARRIVED`, `RECEIVED`, `AVAILABLE_FOR_SALE`; `null` = sin eventos) y `latest[]` con la cabecera de las más recientes, su `state`, el `status` del documento (`DRAFT`, `CONFIRMED` o `CANCELLED`), su `receipt_status` (`RECEIVED`, `PENDING` o `null`), `received_at` y su `last_event`, sin líneas.
+
+Ejemplo de respuesta `200` (`ByStatusOut`; valores ilustrativos):
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "branch_ids": [],
+  "latest_limit": 1,
+  "purchases_count": 44,
+  "statuses": [
+    {
+      "state": "DRAFT",
+      "purchases_count": 1,
+      "received_count": 0,
+      "first_operation_date": "2026-10-20",
+      "last_operation_date": "2026-10-20",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "purchases_count": 1,
+          "subtotal": "300000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "300000.00"
+        }
+      ],
+      "last_events": [
+        {
+          "last_event": null,
+          "purchases_count": 1
+        }
+      ],
+      "latest": [
+        {
+          "id": "e4f5a6b7-c8d9-4e0f-8a1b-3c4d5e6f7a84",
+          "number": null,
+          "state": "DRAFT",
+          "status": "DRAFT",
+          "receipt_status": null,
+          "last_event": null,
+          "operation_date": "2026-10-20",
+          "created_at": "2026-10-20T09:12:00Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "supplier_name": "DISTRIBUIDORA EJEMPLO S.A.S.",
+          "supplier_identification": "900123456-7",
+          "supplier_document_number": null,
+          "supplier_invoice_number": null,
+          "registered_by_name": "Carlos Ruiz",
+          "currency_code": "COP",
+          "subtotal": "300000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "300000.00",
+          "received_at": null,
+          "cancelled_at": null,
+          "cancellation_reason": null
+        }
+      ]
+    },
+    {
+      "state": "PENDING_RECEIPT",
+      "purchases_count": 3,
+      "received_count": 0,
+      "first_operation_date": "2026-10-17",
+      "last_operation_date": "2026-10-19",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "purchases_count": 3,
+          "subtotal": "1150000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "1150000.00"
+        }
+      ],
+      "last_events": [
+        {
+          "last_event": "ORDERED",
+          "purchases_count": 3
+        }
+      ],
+      "latest": [
+        {
+          "id": "f5a6b7c8-d9e0-4f1a-9b2c-4d5e6f7a8b95",
+          "number": "OC-PPAL-000041",
+          "state": "PENDING_RECEIPT",
+          "status": "CONFIRMED",
+          "receipt_status": "PENDING",
+          "last_event": "ORDERED",
+          "operation_date": "2026-10-19",
+          "created_at": "2026-10-19T16:20:45Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "supplier_name": "DISTRIBUIDORA EJEMPLO S.A.S.",
+          "supplier_identification": "900123456-7",
+          "supplier_document_number": "FE-88231",
+          "supplier_invoice_number": "FE-88231",
+          "registered_by_name": "Carlos Ruiz",
+          "currency_code": "COP",
+          "subtotal": "520000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "520000.00",
+          "received_at": null,
+          "cancelled_at": null,
+          "cancellation_reason": null
+        }
+      ]
+    },
+    {
+      "state": "RECEIVED",
+      "purchases_count": 38,
+      "received_count": 38,
+      "first_operation_date": "2026-10-01",
+      "last_operation_date": "2026-10-18",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "purchases_count": 38,
+          "subtotal": "17300000.00",
+          "discount_total": "120000.00",
+          "tax_total": "410000.00",
+          "total": "17590000.00"
+        }
+      ],
+      "last_events": [
+        {
+          "last_event": "RECEIVED",
+          "purchases_count": 38
+        }
+      ],
+      "latest": [
+        {
+          "id": "b7c8d9e0-f1a2-4b3c-9d4e-6f7a8b9cad07",
+          "number": "OC-PPAL-000040",
+          "state": "RECEIVED",
+          "status": "CONFIRMED",
+          "receipt_status": "RECEIVED",
+          "last_event": "RECEIVED",
+          "operation_date": "2026-10-18",
+          "created_at": "2026-10-18T10:02:00Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "supplier_name": "DISTRIBUIDORA EJEMPLO S.A.S.",
+          "supplier_identification": "900123456-7",
+          "supplier_document_number": "FE-88190",
+          "supplier_invoice_number": "FE-88190",
+          "registered_by_name": "Carlos Ruiz",
+          "currency_code": "COP",
+          "subtotal": "520000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "520000.00",
+          "received_at": "2026-10-18T15:40:00Z",
+          "cancelled_at": null,
+          "cancellation_reason": null
+        }
+      ]
+    },
+    {
+      "state": "CANCELLED",
+      "purchases_count": 2,
+      "received_count": 1,
+      "first_operation_date": "2026-10-04",
+      "last_operation_date": "2026-10-15",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "purchases_count": 2,
+          "subtotal": "410000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "410000.00"
+        }
+      ],
+      "last_events": [
+        {
+          "last_event": "RECEIVED",
+          "purchases_count": 1
+        },
+        {
+          "last_event": null,
+          "purchases_count": 1
+        }
+      ],
+      "latest": [
+        {
+          "id": "a6b7c8d9-e0f1-4a2b-8c3d-5e6f7a8b9ca6",
+          "number": "OC-PPAL-000033",
+          "state": "CANCELLED",
+          "status": "CANCELLED",
+          "receipt_status": "RECEIVED",
+          "last_event": "RECEIVED",
+          "operation_date": "2026-10-15",
+          "created_at": "2026-10-15T11:05:10Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "supplier_name": "DISTRIBUIDORA EJEMPLO S.A.S.",
+          "supplier_identification": "900123456-7",
+          "supplier_document_number": "FE-87990",
+          "supplier_invoice_number": "FE-87990",
+          "registered_by_name": "Carlos Ruiz",
+          "currency_code": "COP",
+          "subtotal": "250000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "250000.00",
+          "received_at": "2026-10-15T15:00:00Z",
+          "cancelled_at": "2026-10-16T08:30:00Z",
+          "cancellation_reason": "Factura con precios errados"
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2243,8 +2487,8 @@ Errores: `422 VALIDATION_ERROR` por fechas, `limit`, `order_by` o un parámetro 
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 26 (la 27 y la 28 aún no están desplegadas en esta URL) |
-| Operaciones documentadas | 28 |
+| Operaciones en el OpenAPI desplegado | 26 (de la 27 a la 29 aún no están desplegadas en esta URL) |
+| Operaciones documentadas | 29 |
 | Permisos contrastados con el código | Sí (`api/purchases.py`, `operations.py`, `lifecycle_events.py`, `sequences.py`, `purchase_reports.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/purchases.py`, `domain/lifecycle.py`, `domain/status.py`, OpenAPI desplegado) |
 | Verificado | Lista de compras ordenada por `operation_date` desc, `created_at` desc, `id`; `full_receipt_confirmed: false` → `422 FULL_RECEIPT_NOT_CONFIRMED`; `inventory_unit_cost` sin impuestos |

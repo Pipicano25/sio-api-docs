@@ -104,6 +104,7 @@ curl -sS -X PUT 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e2
 | 24 | `POST` | `/companies/{company_id}/sale-sequences:ensure-branch` | Dejar numeración a una sucursal (`FV-<código>` si no tiene) | `perm:sales:sale_sequences:create` | `WRITE` | [Ver](#24-post-companiescompany_idsale-sequencesensure-branch) |
 | 25 | `DELETE` | `/companies/{company_id}/sale-sequences/{sequence_id}` | Descartar una secuencia nunca usada (deshacer el alta de una sucursal) | `perm:sales:sale_sequences:create` | `HIGH_RISK` | [Ver](#25-delete-companiescompany_idsale-sequencessequence_id) |
 | 26 | `GET` | `/companies/{company_id}/sales-aggregates/by-seller` | Ventas efectivas por vendedor, con sus productos principales | `perm:sales:sales:read` | `READ` | [Ver](#26-get-companiescompany_idsales-aggregatesby-seller) |
+| 27 | `GET` | `/companies/{company_id}/sales-aggregates/by-status` | Ventas por estado: resumen y las más recientes de cada uno | `perm:sales:sales:read` | `READ` | [Ver](#27-get-companiescompany_idsales-aggregatesby-status) |
 
 ## Objetos
 
@@ -1975,6 +1976,152 @@ Respuesta `200` (`BySellerOut`; valores ilustrativos). `amount` es el neto de la
 }
 ```
 
+### 27. `GET /companies/{company_id}/sales-aggregates/by-status`
+
+`READ`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales-aggregates/by-status`; permiso `perm:sales:sales:read` y membresía en la empresa. Resumen de las ventas por **estado actual**: siempre los tres estados y en este orden, `DRAFT`, `CONFIRMED` y `CANCELLED`, aunque alguno tenga 0 ventas.
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| `date_from` | date | No | Desde esa `operation_date` (incluida); sin ella, sin límite |
+| `date_to` | date | No | Hasta esa `operation_date` (incluida); no puede ser anterior a `date_from` (`422 INVALID_DATE_RANGE`) |
+| `branch_id` | UUID (repetible) | No | Solo esas sucursales |
+| `latest` | integer (0–50) | No (`50`) | Ventas más recientes por estado en `latest[]`; `0` deja solo el resumen |
+
+Ejemplo de solicitud (sin cuerpo):
+
+```bash
+curl -sS 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sales-aggregates/by-status?latest=1' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`ByStatusOut`): por estado, `sales_count`, `first_operation_date` y `last_operation_date`, `totals[]` por moneda (Σ `subtotal`, `discount_total`, `tax_total` y `total`) y `latest[]` con la cabecera de las más recientes (por `operation_date` y creación, descendente; sin líneas). Las devoluciones no cambian el estado ni los importes de la venta. `sales_count` de la raíz suma los tres estados.
+
+Ejemplo de respuesta `200` (`ByStatusOut`; valores ilustrativos):
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": null,
+  "date_to": null,
+  "branch_ids": [],
+  "latest_limit": 1,
+  "sales_count": 312,
+  "statuses": [
+    {
+      "status": "DRAFT",
+      "sales_count": 2,
+      "first_operation_date": "2026-10-18",
+      "last_operation_date": "2026-10-19",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "sales_count": 2,
+          "subtotal": "42000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "42000.00"
+        }
+      ],
+      "latest": [
+        {
+          "id": "b1c2d3e4-f5a6-4b7c-8d9e-0f1a2b3c4d51",
+          "number": null,
+          "status": "DRAFT",
+          "operation_date": "2026-10-19",
+          "created_at": "2026-10-19T15:02:11Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "customer_name": "CONSUMIDOR FINAL",
+          "customer_identification": "222222222222",
+          "seller_name": "Ana Pérez",
+          "payment_method_name": null,
+          "currency_code": "COP",
+          "subtotal": "18000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "18000.00",
+          "cancelled_at": null,
+          "cancellation_reason": null
+        }
+      ]
+    },
+    {
+      "status": "CONFIRMED",
+      "sales_count": 305,
+      "first_operation_date": "2026-01-02",
+      "last_operation_date": "2026-10-19",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "sales_count": 305,
+          "subtotal": "4410000.00",
+          "discount_total": "60000.00",
+          "tax_total": "0.00",
+          "total": "4350000.00"
+        }
+      ],
+      "latest": [
+        {
+          "id": "c2d3e4f5-a6b7-4c8d-9e0f-1a2b3c4d5e62",
+          "number": "FV-PPAL-000305",
+          "status": "CONFIRMED",
+          "operation_date": "2026-10-19",
+          "created_at": "2026-10-19T14:40:03Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "customer_name": "CONSUMIDOR FINAL",
+          "customer_identification": "222222222222",
+          "seller_name": "Luis Gómez",
+          "payment_method_name": "Efectivo",
+          "currency_code": "COP",
+          "subtotal": "12500.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "12500.00",
+          "cancelled_at": null,
+          "cancellation_reason": null
+        }
+      ]
+    },
+    {
+      "status": "CANCELLED",
+      "sales_count": 5,
+      "first_operation_date": "2026-03-11",
+      "last_operation_date": "2026-10-12",
+      "totals": [
+        {
+          "currency_code": "COP",
+          "sales_count": 5,
+          "subtotal": "95000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "95000.00"
+        }
+      ],
+      "latest": [
+        {
+          "id": "d3e4f5a6-b7c8-4d9e-8f0a-2b3c4d5e6f73",
+          "number": "FV-PPAL-000298",
+          "status": "CANCELLED",
+          "operation_date": "2026-10-12",
+          "created_at": "2026-10-12T10:15:40Z",
+          "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+          "customer_name": "CONSUMIDOR FINAL",
+          "customer_identification": "222222222222",
+          "seller_name": "Ana Pérez",
+          "payment_method_name": "Efectivo",
+          "currency_code": "COP",
+          "subtotal": "21000.00",
+          "discount_total": "0.00",
+          "tax_total": "0.00",
+          "total": "21000.00",
+          "cancelled_at": "2026-10-12T10:31:02Z",
+          "cancellation_reason": "Cliente desistió de la compra"
+        }
+      ]
+    }
+  ]
+}
+```
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2012,8 +2159,8 @@ Respuesta `200` (`BySellerOut`; valores ilustrativos). `amount` es el neto de la
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 25 (la 26 aún no está desplegada en esta URL) |
-| Operaciones documentadas | 26 |
+| Operaciones en el OpenAPI desplegado | 25 (la 26 y la 27 aún no están desplegadas en esta URL) |
+| Operaciones documentadas | 27 |
 | Permisos contrastados con el código | Sí (`api/sales.py`, `operations.py`, `availability.py`, `sequences.py`, `sales_aggregates.py`, `profitability.py`, `identity.py`) |
 | Esquemas contrastados | Sí (`api/schemas/sales.py`, `api/schemas/sales_aggregates.py`, OpenAPI desplegado) |
 | Verificado | Lista de ventas ordenada por `operation_date` desc, `created_at` desc, `id`; al eliminar una línea las demás conservan su número |
