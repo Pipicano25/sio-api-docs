@@ -410,7 +410,7 @@ curl -sS 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-4
 
 Una fila por documento del proveedor: por cada `supplier_document_number`, sin importar el proveedor, sale solo la compra creada más recientemente entre las que cumplen los demás filtros; las compras sin documento salen cada una. `status` filtra por el estado de esa última compra. Todas las compras de un documento: ficha 25.
 
-Respuesta `200` (`PurchasePage`): `items[]` de `PurchaseSummaryResponse` (resumen: número, documento del proveedor, proveedor, estado, recepción, fecha, moneda, total, `created_by_user_id`, `created_by_name` y las fechas `created_at`, `confirmed_at`, `received_at` y `cancelled_at`), más la paginación. El detalle completo es la ficha 5 o este mismo listado con `include_lines=true`. `created_by_name` se lee de `contract.v1_application_users` de Operational Context; si no responde queda en `null` y el listado igual se devuelve. Orden: `operation_date` descendente, `created_at` descendente e `id` (verificado en el repositorio).
+Respuesta `200` (`PurchasePage`): `items[]` de `PurchaseSummaryResponse` (resumen: número, documento del proveedor, proveedor y su identificación `supplier_identification_snapshot` (p. ej. `NIT 900123456-7`), estado, recepción, fecha, moneda, total, `created_by_user_id`, `created_by_name`, quien la registró (`registered_by_user_id` y `registered_by_name`: el usuario de SIO o, en una compra importada, el del ERP) y las fechas `created_at`, `confirmed_at`, `received_at` y `cancelled_at`), más la paginación. El detalle completo es la ficha 5 o este mismo listado con `include_lines=true`. `created_by_name` se lee de `contract.v1_application_users` de Operational Context; si no responde queda en `null` y el listado igual se devuelve. Orden: `operation_date` descendente, `created_at` descendente e `id` (verificado en el repositorio).
 
 Ejemplo de respuesta `200` (`PurchasePage`; valores ilustrativos):
 
@@ -422,6 +422,7 @@ Ejemplo de respuesta `200` (`PurchasePage`; valores ilustrativos):
       "number": "C-000045",
       "supplier_document_number": null,
       "supplier_name": "Distribuidora Farma S.A.S.",
+      "supplier_identification_snapshot": "NIT 900123456-7",
       "status": "CONFIRMED",
       "receipt_status": "PENDING",
       "operation_date": "2026-10-19",
@@ -429,6 +430,8 @@ Ejemplo de respuesta `200` (`PurchasePage`; valores ilustrativos):
       "total": "1600.00",
       "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "created_by_name": "Operario DAO",
+      "registered_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "registered_by_name": "Operario DAO",
       "created_at": "2026-10-19T15:04:05Z",
       "confirmed_at": "2026-10-19T15:10:00Z",
       "received_at": null,
@@ -1968,6 +1971,7 @@ Respuesta `200` (`PeriodPage`; valores ilustrativos):
       "received_at": "2026-10-20T09:00:03Z",
       "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
       "supplier_name": "Distribuidora Ejemplo S.A.S.",
+      "supplier_identification_snapshot": "NIT 900123456-7",
       "supplier_identification": "NIT 900123456-8",
       "number": "C-000045",
       "supplier_document_number": "FV-8891",
@@ -2034,6 +2038,7 @@ Respuesta `200` (`PurchasePage`, los mismos campos de la ficha 4; valores ilustr
       "number": "C-000045",
       "supplier_document_number": "FV-8891",
       "supplier_name": "Distribuidora Farma S.A.S.",
+      "supplier_identification_snapshot": "NIT 900123456-7",
       "status": "CONFIRMED",
       "receipt_status": "PENDING",
       "operation_date": "2026-10-19",
@@ -2041,6 +2046,8 @@ Respuesta `200` (`PurchasePage`, los mismos campos de la ficha 4; valores ilustr
       "total": "1600.00",
       "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "created_by_name": "Operario DAO",
+      "registered_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "registered_by_name": "Operario DAO",
       "created_at": "2026-10-19T15:04:05Z",
       "confirmed_at": "2026-10-19T15:10:00Z",
       "received_at": null,
@@ -2051,6 +2058,7 @@ Respuesta `200` (`PurchasePage`, los mismos campos de la ficha 4; valores ilustr
       "number": null,
       "supplier_document_number": "FV-8891",
       "supplier_name": "Distribuidora Farma S.A.S.",
+      "supplier_identification_snapshot": "NIT 900123456-7",
       "status": "CANCELLED",
       "receipt_status": null,
       "operation_date": "2026-10-19",
@@ -2058,6 +2066,8 @@ Respuesta `200` (`PurchasePage`, los mismos campos de la ficha 4; valores ilustr
       "total": "1600.00",
       "created_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
       "created_by_name": "Operario DAO",
+      "registered_by_user_id": "a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d",
+      "registered_by_name": "Operario DAO",
       "created_at": "2026-10-19T14:50:00Z",
       "confirmed_at": null,
       "received_at": null,
