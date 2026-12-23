@@ -159,6 +159,7 @@ Los nombres visibles de usuarios salen de `contract.v1_application_users`; el c�
 | `base_quantity_factor_snapshot`, `unit_code_snapshot` | string | Factor y unidad base congelados |
 | `quantity`, `unit_cost`, `discount_amount`, `tax_amount`, `subtotal`, `total` | string | Importes de la línea |
 | `expiry_date` | date \| null | Fecha de vencimiento del producto recibido (`AAAA-MM-DD`); `null` si no se registró |
+| `lot_number` | string \| null | Número de lote del producto recibido (ya recortado); `null` si no se registró. Al recibir la compra se envía a Inventory; sin él, Inventory crea un lote automático `AUTO-…` |
 | `tax_percentage`, `tax_percentage_source` | string \| null, `PRODUCT_DEFAULT` \| `LINE_OVERRIDE` \| null | Tasa aplicada y su origen: `LINE_OVERRIDE` en toda línea nueva; `PRODUCT_DEFAULT` o `null` solo en líneas guardadas antes de que la tasa fuera obligatoria |
 | `warnings` | array<string> | Avisos no bloqueantes de la línea (por ejemplo presentación sin política de ganancia) |
 | `base_quantity`, `inventory_unit_cost` | string | Cantidad y costo por unidad base enviados a Inventory |
@@ -223,6 +224,7 @@ Cuerpo (`PurchaseCreateIn`; rechaza campos adicionales):
 | `lines[].unit_cost` | number \| string | Sí | > 0 por presentación; el costo por unidad base resultante debe ser > 0 (`BASE_UNIT_COST_NOT_POSITIVE`) | — |
 | `lines[].discount_amount` | number \| string | No (0) | ≥ 0 | — |
 | `lines[].expiry_date` | date \| null | No | Fecha válida `AAAA-MM-DD` (si no, `422`); opcional, para productos que vencen | Empaque del producto |
+| `lines[].lot_number` | string \| null | No | 1–120 caracteres; se recortan los espacios de los extremos; vacío o solo espacios → `422`; más de 120 → `422`. Opcional; al recibir la compra se envía a Inventory (sin él, Inventory crea un lote automático `AUTO-…` con el `expiry_date`, si se dio; ver [ficha 12](#12-post-companiescompany_idpurchasespurchase_idreceipt)) | Empaque del producto o factura del proveedor |
 | `lines[].tax_percentage` | string \| number | Sí | 0 a 100, hasta 4 decimales (`TAX_PERCENTAGE_OUT_OF_RANGE`); `0` es válido; sin el campo → `422 REQUIRED`; `null` → `422 PURCHASE_TAX_REQUIRED` | Formulario (tasa de la factura del proveedor; se puede prellenar con la del producto) |
 
 `tax_amount` **no** se acepta (`422 UNKNOWN_FIELD`): lo calcula el servidor.
@@ -960,7 +962,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id`, `expiry_date` (fecha de vencimiento; `null` la borra) y `version` (opcional). Si cambia `company_product_presentation_id` sin `company_product_id`, el producto de la línea se recalcula desde la presentación nueva (si llegan los dos y no coinciden → `422 PRESENTATION_OF_OTHER_PRODUCT`). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
+`WRITE`. URL `https://sio-purchase-dev.onrender.com/api/v1/companies/{company_id}/purchases/{purchase_id}/details/{detail_id}`; permiso `perm:purchase:purchase_details:update`. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `unit_cost`, `discount_amount`, `tax_percentage` (no admiten `null`: `422 INVALID_FORMAT`), `supplier_product_id`, `expiry_date` (fecha de vencimiento; `null` la borra), `lot_number` (número de lote, 1–120 caracteres recortados; vacío o más largo → `422`; `null` lo borra) y `version` (opcional). Si cambia `company_product_presentation_id` sin `company_product_id`, el producto de la línea se recalcula desde la presentación nueva (si llegan los dos y no coinciden → `422 PRESENTATION_OF_OTHER_PRODUCT`). Cambia solo los campos enviados y recalcula el impuesto con la tasa de la línea: si se omite `tax_percentage`, se conserva la guardada; una línea de un borrador anterior que quedó sin tasa exige enviarla (`422 PURCHASE_TAX_REQUIRED`).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -1406,7 +1408,57 @@ Ejemplo de respuesta `200` (`PurchaseResponse`; valores ilustrativos):
 
 Reglas: la compra debe estar `CONFIRMED`, no recibida, sin operación en curso y, si se envía `version`, con la versión vigente; los costos congelados deben ser positivos. No se revalidan proveedor ni productos (Inventory valida los productos al aplicar la entrada). Se registra la operación `RECEIVE` `PENDING` cuyo `id` es la clave de la entrada en Inventory; con la entrada aplicada se completa. Si Inventory no responde, la operación queda `PENDING` y la respuesta es `503` con el `operation_id`: reintente con la **misma** `Idempotency-Key` o consulte la operación (14/15); nunca habrá dos entradas. Tras la recepción, en la misma transacción se registran los costos reales para la actualización automática de precios en Commercial Relationship.
 
-Errores: `409 INVALID_STATUS` (no confirmada o ya recibida), `409 INVENTORY_REJECTED`, `409 OPERATION_IN_PROGRESS`, `409 VERSION_CONFLICT`, `409 IDEMPOTENCY_KEY_CONFLICT`, `403 BRANCH_ACCESS_DENIED`, `503`.
+**Lote y vencimiento** (desde 2026-12-22): cada línea viaja a Inventory con `lot_number` si tiene lote y con `expiry_date` (`AAAA-MM-DD`) si tiene fecha de vencimiento, cada uno por su lado; una línea sin ninguno de los dos se envía como antes, sin esas claves. Con `lot_number`, Inventory crea el lote del producto en la sucursal o reutiliza el que ya existe con ese número, y lo enlaza al movimiento de entrada. Si la línea no trae lote, Inventory crea un lote automático (`AUTO-…`) con el vencimiento, si se dio, para que las ventas puedan descontar por lote (FEFO: primero el que vence antes). Si el lote ya existe en Inventory con **otra** fecha de vencimiento, Inventory rechaza toda la entrada y la recepción responde `409 PURCHASE.INVENTORY_REJECTED` con `details.inventory_code: "LOT_EXPIRY_MISMATCH"`; la operación `RECEIVE` queda `FAILED` y la compra sigue `CONFIRMED` sin recibir. Como las líneas de una compra confirmada ya no se pueden editar, reintentar envía el mismo lote y vuelve a fallar: hay que anular la compra (ficha 13) y registrarla de nuevo con el lote o la fecha correctos.
+
+Ejemplo: crear la compra con una línea con lote y vencimiento (valores ilustrativos):
+
+```bash
+curl -sS -X POST 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchases' \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "branch_id": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+    "company_supplier_id": "d2e3f4a5-b6c7-4d8e-9f0a-1b2c3d4e5f60",
+    "operation_date": "2026-10-19",
+    "payment_method_id": "b7c8d9e0-f1a2-4b3c-8d4e-5f6a7b8c9d05",
+    "lines": [
+      {
+        "company_product_presentation_id": "a5b6c7d8-e9f0-4a1b-8c2d-3e4f5a6b7c83",
+        "quantity": "10",
+        "unit_cost": "50000.00",
+        "tax_percentage": "19",
+        "lot_number": "L-2027-0315",
+        "expiry_date": "2027-03-15"
+      }
+    ]
+  }'
+```
+
+Ejemplo: corregir el lote de una línea del borrador antes de confirmar (valores ilustrativos):
+
+```bash
+curl -sS -X PUT 'https://sio-purchase-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/purchases/4b5c6d7e-8f9a-4b0c-8d1e-2f3a4b5c6d7e/details/b1a1e4be-5fb8-42b0-81c5-ca85b2fdcea6' \
+  -H "Authorization: Bearer $ACCESS_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "lot_number": "L-2027-0316",
+    "expiry_date": "2027-03-16"
+  }'
+```
+
+Respuesta de la recepción cuando el lote ya existe en Inventory con otra fecha (`409`; valores ilustrativos, el resto de campos según el formato de error común):
+
+```json
+{
+  "code": "PURCHASE.INVENTORY_REJECTED",
+  "details": {
+    "inventory_code": "LOT_EXPIRY_MISMATCH",
+    "inventory_status": 422
+  }
+}
+```
+
+Errores: `409 INVALID_STATUS` (no confirmada o ya recibida), `409 INVENTORY_REJECTED` (con `details.inventory_code`, p. ej. `LOT_EXPIRY_MISMATCH`), `409 OPERATION_IN_PROGRESS`, `409 VERSION_CONFLICT`, `409 IDEMPOTENCY_KEY_CONFLICT`, `403 BRANCH_ACCESS_DENIED`, `503`.
 
 ### 13. `POST /companies/{company_id}/purchases/{purchase_id}/cancellation`
 

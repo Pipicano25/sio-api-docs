@@ -40,7 +40,7 @@ Todas las rutas salvo `/health/*` exigen `Authorization: Bearer <ACCESS_TOKEN>` 
 | `perm:sales:sale_details:create` / `read` / `update` / `delete` | Líneas | `superadmin`, `admin`, `Ventas` |
 | `perm:sales:sale_operations:read` | Operaciones de confirmación y anulación | `superadmin`, `admin`, `Ventas` |
 | `perm:sales:sale_sequences:create` / `read` / `update` | Secuencias | `superadmin`, `admin`, `Ventas` |
-| `perm:sales:sales:read-profitability` | Añade costo y margen a las respuestas de venta y líneas | `superadmin`, `admin` (vía `perm:sales:all:all`; los comodines `read` **no** lo cubren). Los grupos de área (`Compras`, `Ventas`, `Inventario`) **no** lo tienen |
+| `perm:sales:sales:read-profitability` | Añade costo y margen a las respuestas de venta y líneas; obligatorio (con `read`) en la operación 29 | `superadmin`, `admin` (vía `perm:sales:all:all`; los comodines `read` **no** lo cubren). Los grupos de área (`Compras`, `Ventas`, `Inventario`) **no** lo tienen |
 
 ## Alcance de datos
 
@@ -105,6 +105,8 @@ curl -sS -X PUT 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e2
 | 25 | `DELETE` | `/companies/{company_id}/sale-sequences/{sequence_id}` | Descartar una secuencia nunca usada (deshacer el alta de una sucursal) | `perm:sales:sale_sequences:create` | `HIGH_RISK` | [Ver](#25-delete-companiescompany_idsale-sequencessequence_id) |
 | 26 | `GET` | `/companies/{company_id}/sales-aggregates/by-seller` | Ventas efectivas por vendedor, con sus productos principales | `perm:sales:sales:read` | `READ` | [Ver](#26-get-companiescompany_idsales-aggregatesby-seller) |
 | 27 | `GET` | `/companies/{company_id}/sales-aggregates/by-status` | Ventas por estado: resumen y las más recientes de cada uno | `perm:sales:sales:read` | `READ` | [Ver](#27-get-companiescompany_idsales-aggregatesby-status) |
+| 28 | `GET` | `/companies/{company_id}/sales-aggregates/performance` | Rendimiento de ventas y ticket promedio por vendedor, sucursal o cajero | `perm:sales:sales:read` | `READ` | [Ver](#28-get-companiescompany_idsales-aggregatesperformance) |
+| 29 | `GET` | `/companies/{company_id}/sales-aggregates/profitability` | Rentabilidad y margen bruto por producto o de la empresa | `perm:sales:sales:read` + `perm:sales:sales:read-profitability` | `READ` | [Ver](#29-get-companiescompany_idsales-aggregatesprofitability) |
 
 ## Objetos
 
@@ -169,6 +171,7 @@ Cada `*_id` va seguido, en el JSON, del campo o los campos que dicen qué es. Lo
 | `unit_code_snapshot` | string | Unidad base congelada |
 | `quantity`, `base_quantity` | string | Cantidad en presentación y en unidad base |
 | `unit_price`, `discount_amount`, `tax_amount`, `subtotal`, `total` | string | Importes |
+| `lot_number` | string \| null | Número de lote pedido para la salida (ya recortado); `null` si no se indicó: Inventory descuenta del lote que vence primero (FEFO) |
 | `unit_cost_snapshot`, `cost_total`, `cost_known`, `gross_margin_amount`, `gross_margin_percentage` | — | Solo con `read-profitability`; costo FIFO informado por Inventory al confirmar |
 | `created_at`, `updated_at`, `created_by`, `updated_by` | — | Trazabilidad |
 
@@ -221,6 +224,7 @@ Cuerpo (`SaleCreateIn`; rechaza campos adicionales; recorta espacios):
 | `lines[].quantity` | number \| string | Sí | > 0, hasta 4 decimales, < 10¹⁴ (`QUANTITY_NOT_POSITIVE`, `TOO_MANY_DECIMALS`, `AMOUNT_OUT_OF_RANGE`) | — |
 | `lines[].discount_amount` | number \| string | No | Debe ser `0` | — |
 | `lines[].tax_amount` | number \| string | No | Debe ser `0` | — |
+| `lines[].lot_number` | string \| null | No | 1–120 caracteres; se recortan los espacios de los extremos; vacío o solo espacios → `422`; más de 120 → `422`. Opcional: con él, Inventory descuenta de ese lote al confirmar; sin él, descuenta automáticamente del lote que vence primero (FEFO). Ver [ficha 11](#11-post-companiescompany_idsalessale_idconfirmation) | Lotes del producto en Inventory |
 
 Campos **rechazados** con `422` si se envían: `operation_date`, `due_date`, `customer_payment_condition_id`, `payment_condition_code_snapshot`, `payment_terms_days_snapshot` y `lines[].unit_price`.
 
@@ -880,7 +884,7 @@ Ejemplo de respuesta `200` (`None`; valores ilustrativos):
 
 ### 9. `PUT /companies/{company_id}/sales/{sale_id}/details/{detail_id}`
 
-`WRITE`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales/{sale_id}/details/{detail_id}`; permiso `perm:sales:sale_details:update`. `detail_id` es el `id` de la línea. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `discount_amount`, `tax_amount` (no admiten `null`), `price_list_id` y `version` (opcional); `unit_price` sigue rechazado. Cambia solo los campos enviados (producto, presentación, lista o cantidad) y vuelve a resolver el precio. Si se envía otra `company_product_presentation_id` sin `company_product_id`, el producto pasa a ser el de la nueva presentación (2026-12-06).
+`WRITE`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales/{sale_id}/details/{detail_id}`; permiso `perm:sales:sale_details:update`. `detail_id` es el `id` de la línea. Cuerpo (`LineUpdateIn`, parcial; todos opcionales): `company_product_id`, `company_product_presentation_id`, `quantity`, `discount_amount`, `tax_amount` (no admiten `null`), `price_list_id`, `lot_number` (número de lote, 1–120 caracteres recortados; vacío o más largo → `422`; `null` lo borra y la venta vuelve a descontar del lote que vence primero) y `version` (opcional); `unit_price` sigue rechazado. Cambia solo los campos enviados (producto, presentación, lista o cantidad) y vuelve a resolver el precio. Si se envía otra `company_product_presentation_id` sin `company_product_id`, el producto pasa a ser el de la nueva presentación (2026-12-06).
 
 Ejemplo de solicitud (valores ilustrativos):
 
@@ -1203,6 +1207,22 @@ Secuencia verificada en el código:
 4. Se busca la secuencia activa de la sucursal o, si no hay, de la empresa, para el período de la fecha del día en la zona horaria de la sucursal. Sin secuencia se crea la de la sucursal (`FV-<código>`, operación 24) y se sigue; solo si no se puede (su serie está desactivada o Operational Context no informa el código) → `409 SEQUENCE_NOT_CONFIGURED`. Agotada → `409 SEQUENCE_EXHAUSTED`.
 5. Se registra la operación `CONFIRM` `PENDING`, se fijan `operation_date` y `due_date`, se congelan los *snapshots* y se envía la salida a Inventory con la clave = `id` de la operación.
 6. Con la salida aplicada se copian los costos FIFO, se calcula el margen, se asigna el número y la venta pasa a `CONFIRMED`.
+
+**Descuento por lote (FEFO)** (desde 2026-12-22): no hace falta indicar el lote. Cada línea sin `lot_number` se envía a Inventory como antes y este descuenta automáticamente del lote que vence primero (FEFO; los lotes sin fecha, al final) y, si no alcanza, sigue con el siguiente. La línea con `lot_number` lleva además esa clave e Inventory descuenta de ese lote. Si el lote no existe para el producto en la sucursal, la confirmación responde `409 SALES.INVENTORY_REJECTED` con `details.inventory_code: "LOT_NOT_FOUND"`; si el lote no tiene existencias suficientes, con `details.inventory_code: "LOT_INSUFFICIENT_STOCK"` (en `details.inventory_status`, el estado que dio Inventory). En los dos casos la operación `CONFIRM` queda `FAILED` y la venta sigue en `DRAFT`: corrija o quite el `lot_number` de la línea (operación 9) y confirme con una clave nueva.
+
+Respuesta cuando el lote indicado no existe (`409`; valores ilustrativos, el resto de campos según el formato de error común):
+
+```json
+{
+  "status": 409,
+  "code": "SALES.INVENTORY_REJECTED",
+  "detail": "Inventory rechazó la operación de la venta.",
+  "details": {
+    "inventory_code": "LOT_NOT_FOUND",
+    "inventory_status": 422
+  }
+}
+```
 
 Otros errores: `422 SALES.SALE_WITHOUT_LINES` (borrador sin líneas), `422 IDEMPOTENCY_KEY_REQUIRED`, `409 IDEMPOTENCY_KEY_CONFLICT` (misma clave con otro cuerpo u otra venta), `409 INVALID_STATUS` (no es `DRAFT`), `409 VERSION_CONFLICT`, `409 OPERATION_NOT_APPLIED`, `503`. Si Inventory no responde, la operación queda `PENDING` y la venta con `pending_operation_id`: consulte la operación 13 o 14 hasta que el conciliador la resuelva; repetir la misma `Idempotency-Key` devuelve el mismo resultado.
 
@@ -2122,6 +2142,185 @@ Ejemplo de respuesta `200` (`ByStatusOut`; valores ilustrativos):
 }
 ```
 
+### 28. `GET /companies/{company_id}/sales-aggregates/performance`
+
+`READ`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales-aggregates/performance`; permiso `perm:sales:sales:read` y membresía en la empresa. Rendimiento de ventas y **ticket promedio** por grupo y moneda, para el contrato analítico P1 de Business Reporting. Solo ventas `CONFIRMED` por `operation_date` (las anuladas no cuentan); las devoluciones cuentan por **su** fecha, en la sucursal de la devolución, y se atribuyen al vendedor y al cajero de la venta original. Sin paginación (los grupos son pocos).
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| `date_from`, `date_to` | date | Sí | Fechas de operación incluidas; máximo 1 096 días (`422 PERIOD_TOO_LONG`); invertidas → `422 INVALID_DATE_RANGE` |
+| `group_by` | string | No (`seller`) | `seller`, `branch`, `seller_branch`, `cashier` o `cashier_branch` |
+| `branch_id` | UUID (repetible, máx. 100) | No | Solo esas sucursales |
+| `seller_user_id` | UUID (repetible, máx. 100) | No | Solo las ventas de ese vendedor (`seller_user_id` o, si la venta no lo tiene, quien la registró) y las devoluciones de esas ventas. Las importadas solo con el nombre del vendedor no coinciden |
+| `cashier_user_id` | UUID (repetible, máx. 100) | No | Solo las ventas de ese cajero y las devoluciones de esas ventas. Con `seller_user_id`, las que cumplen los dos |
+
+```bash
+curl -sS 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sales-aggregates/performance?date_from=2026-10-01&date_to=2026-10-31&group_by=seller' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Solo un vendedor, por sucursal:
+
+```bash
+curl -sS 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sales-aggregates/performance?date_from=2026-10-01&date_to=2026-10-31&group_by=seller_branch&seller_user_id=9b2c4e6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`PerformanceOut`; valores ilustrativos; `definitions` recortado).
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "branch_ids": [],
+  "group_by": "seller",
+  "seller_user_ids": [],
+  "cashier_user_ids": [],
+  "sales_status": "CONFIRMED",
+  "definitions": {
+    "average_ticket": "net_sales / valid_transaction_count (null sin ventas). Las devoluciones restan importe pero no transacciones."
+  },
+  "items": [
+    {
+      "seller_user_id": "9b2c4e6a-1d3f-4a5b-8c7d-0e1f2a3b4c5d",
+      "seller_name": "ANA GÓMEZ",
+      "seller_document": "1000000001",
+      "branch_id": null,
+      "cashier_user_id": null,
+      "cashier_name": null,
+      "cashier_document": null,
+      "currency_code": "COP",
+      "valid_transaction_count": 1336,
+      "returns_count": 4,
+      "gross_sales": "20870000.00",
+      "discounts": "590000.00",
+      "returns_amount": "100494.92",
+      "net_sales": "20179505.08",
+      "tax_amount": "829213.92",
+      "total_amount": "21008719.00",
+      "units_sold_base": "14250.0000",
+      "products_count": 711,
+      "average_ticket": "15104.42",
+      "average_ticket_with_tax": "15725.09"
+    }
+  ],
+  "totals": [
+    {
+      "currency_code": "COP",
+      "valid_transaction_count": 20749,
+      "returns_count": 61,
+      "gross_sales": "513870000.00",
+      "discounts": "14820000.00",
+      "returns_amount": "2553020.51",
+      "net_sales": "496496979.49",
+      "tax_amount": "16414445.54",
+      "total_amount": "512911425.03",
+      "units_sold_base": "318400.0000",
+      "products_count": 3120,
+      "average_ticket": "23928.72",
+      "average_ticket_with_tax": "24719.81"
+    }
+  ]
+}
+```
+
+Reglas:
+
+- Una fila por grupo y moneda; nunca se suman monedas. Las claves que no aplican al `group_by` van en `null`. Orden: `valid_transaction_count` descendente y luego las claves (moneda, vendedor o cajero, sucursal).
+- **Vendedor**: `seller_user_id` de la venta o, si no tiene, quien la registró (`created_by_user_id`); sin ninguno (ventas importadas sin usuario en SIO), se agrupa por el nombre guardado y `seller_user_id` es `null`. **Cajero**: `cashier_user_id`; sin usuario, se agrupa por el nombre guardado (`cashier_user_id: null`); sin ninguno de los dos, un grupo con ambos en `null`. Nombre y documento son los guardados más recientes del período. SIO no registra terminal de punto de venta.
+- `valid_transaction_count`: ventas `CONFIRMED` del período. `gross_sales`: Σ `subtotal` de las líneas; `discounts`: Σ `discount_amount`; `returns_amount`: neto sin impuestos de lo devuelto, `round((subtotal − discount_amount) × cantidad devuelta / cantidad, 2)` de la línea vendida; `net_sales = gross_sales − discounts − returns_amount`.
+- `tax_amount`: Σ `tax_amount` de las líneas vendidas menos el impuesto prorrateado de lo devuelto (`tax_amount × cantidad devuelta / cantidad`). `total_amount`: Σ `total` de las ventas menos Σ `total` de las devoluciones.
+- `average_ticket = net_sales / valid_transaction_count` (sin impuestos, tras descuentos y devoluciones) y `average_ticket_with_tax = total_amount / valid_transaction_count`; `null` si no hay ventas (por ejemplo, un período con solo devoluciones). `totals` usa la misma fórmula sobre todo el alcance: los tickets y `products_count` se recalculan, no se suman.
+- `units_sold_base`: unidades base vendidas menos devueltas; `products_count`: productos distintos vendidos.
+
+### 29. `GET /companies/{company_id}/sales-aggregates/profitability`
+
+`READ`. URL `https://sio-sales-dev.onrender.com/api/v1/companies/{company_id}/sales-aggregates/profitability`; permisos `perm:sales:sales:read` **y** `perm:sales:sales:read-profitability`, y membresía en la empresa. Sin `read-profitability` responde `403 SALES.FORBIDDEN` (el mismo cuerpo genérico de cualquier permiso que falta; un no miembro recibe antes `404`). Rentabilidad y **margen bruto** sin impuestos, para el contrato analítico P1 de Business Reporting. Mismo alcance que la operación 28.
+
+| Parámetro | Tipo | Obligatorio | Descripción |
+|---|---|---|---|
+| `date_from`, `date_to` | date | Sí | Mismas reglas que la operación 28 |
+| `group_by` | string | No (`product`) | `product` (una fila por producto y moneda) o `company` (una por moneda) |
+| `branch_id` | UUID (repetible, máx. 100) | No | Solo esas sucursales |
+| `company_product_id` | UUID (repetible, máx. 100) | No | Solo esos productos de la empresa (también en `totals`) |
+| `page` | integer | No (`1`) | Página, desde 1 |
+| `page_size` | integer | No (`100`) | 1–500 filas por página |
+
+```bash
+curl -sS 'https://sio-sales-dev.onrender.com/api/v1/companies/550e8400-e29b-41d4-a716-446655440000/sales-aggregates/profitability?date_from=2026-10-01&date_to=2026-10-31&group_by=product&page_size=1' \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+
+Respuesta `200` (`ProfitabilityOut`; valores ilustrativos; `definitions` recortado).
+
+```json
+{
+  "company_id": "550e8400-e29b-41d4-a716-446655440000",
+  "date_from": "2026-10-01",
+  "date_to": "2026-10-31",
+  "branch_ids": [],
+  "company_product_ids": [],
+  "group_by": "product",
+  "sales_status": "CONFIRMED",
+  "valuation_method": "FIFO",
+  "cost_basis": "unit_cost_snapshot at sale time",
+  "taxes_included": false,
+  "definitions": {
+    "gross_margin_amount": "net_sales_with_known_cost − cogs."
+  },
+  "page": 1,
+  "page_size": 1,
+  "total_records": 3120,
+  "total_pages": 3120,
+  "items": [
+    {
+      "company_product_id": "3f1e2d4c-5b6a-4789-9abc-def012345678",
+      "product_code": "A-001",
+      "product_name": "Agua sin gas 620 ml",
+      "currency_code": "COP",
+      "gross_sales": "7520000.00",
+      "discounts": "120000.00",
+      "returns_amount": "40000.00",
+      "net_sales": "7360000.00",
+      "cogs": "5520000.00",
+      "net_sales_with_known_cost": "7360000.00",
+      "gross_margin_amount": "1840000.00",
+      "gross_margin_percent": "25.0000",
+      "cost_coverage_percent": "100.0000",
+      "lines_count": 4210,
+      "unknown_cost_lines": 0,
+      "units_sold_base": "5320.0000"
+    }
+  ],
+  "totals": [
+    {
+      "currency_code": "COP",
+      "gross_sales": "513870000.00",
+      "discounts": "14820000.00",
+      "returns_amount": "2553020.51",
+      "net_sales": "496496979.49",
+      "cogs": "371000000.00",
+      "net_sales_with_known_cost": "495900000.00",
+      "gross_margin_amount": "124900000.00",
+      "gross_margin_percent": "25.1865",
+      "cost_coverage_percent": "99.8798",
+      "lines_count": 33410,
+      "unknown_cost_lines": 12,
+      "units_sold_base": "318400.0000"
+    }
+  ]
+}
+```
+
+Reglas:
+
+- Todo sin impuestos. `gross_sales`, `discounts`, `returns_amount` y `net_sales` como en la operación 28.
+- `cogs`: Σ `cost_total` de las líneas vendidas con `cost_known` menos el `cost_total` guardado en la devolución de esas líneas (el costo de la venta). Costo FIFO que Inventory informó al vender (`unit_cost_snapshot`); no se revalúa.
+- `net_sales_with_known_cost`: ventas netas (con sus devoluciones) de las líneas con costo conocido; `gross_margin_amount = net_sales_with_known_cost − cogs`; `gross_margin_percent = gross_margin_amount / net_sales_with_known_cost × 100` (4 decimales; `null` si el denominador es 0); `cost_coverage_percent = net_sales_with_known_cost / net_sales × 100` (`null` si `net_sales` es 0). Las líneas sin costo conocido quedan fuera de `cogs` y del margen y se cuentan en `unknown_cost_lines`.
+- `product_code` y `product_name` son los guardados en la línea más reciente del período. Con `group_by=company`, `company_product_id`, `product_code` y `product_name` van en `null` y hay una fila por moneda.
+- Orden por `net_sales` descendente (en empate, moneda y producto); `totals` cubre todo el alcance (no solo la página) con la misma fórmula. No hay `group_by=category`: Sales no conoce la categoría principal de cada producto; Business Reporting agrupa con Product Catalog.
+
 ## Errores frecuentes
 
 | Respuesta | Causa | Qué hacer |
@@ -2134,7 +2333,7 @@ Ejemplo de respuesta `200` (`ByStatusOut`; valores ilustrativos):
 | `409 SALES.OPERATION_IN_PROGRESS` | Hay una operación `PENDING` | Consultar la operación y esperar |
 | `409 SALES.REFERENCES_NOT_ELIGIBLE` | Cliente, producto, presentación, método de pago o lista no utilizables | Mostrar el `detail`; elegir otra referencia |
 | `409 SALES.PRICES_CHANGED` | El precio cambió entre el borrador y la confirmación | Recargar la venta, mostrar precios y volver a confirmar |
-| `409 SALES.INSUFFICIENT_STOCK` / `INVENTORY_REJECTED` | Inventory no pudo aplicar la salida | Revisar disponibilidad (operación 15) |
+| `409 SALES.INSUFFICIENT_STOCK` / `INVENTORY_REJECTED` | Inventory no pudo aplicar la salida (con `details.inventory_code` `LOT_NOT_FOUND` o `LOT_INSUFFICIENT_STOCK` si falló el lote indicado en una línea) | Revisar disponibilidad (operación 15); corregir o quitar el `lot_number` de la línea |
 | `409 SALES.SEQUENCE_NOT_CONFIGURED` / `SEQUENCE_EXHAUSTED` | La numeración automática de la sucursal está desactivada (o la sucursal no tiene código), o la secuencia se agotó | Reactivar o crear una secuencia (operaciones 16 a 21) |
 | `409 SALES.SEQUENCE_DISCARD_NOT_ALLOWED` | Descartar una secuencia de otro usuario, cambiada o que ya numeró ventas | Desactivarla (operación 20) en lugar de borrarla |
 | `409 SALES.IDEMPOTENCY_KEY_CONFLICT` | Misma clave con otro cuerpo u otra venta | Generar una clave nueva por operación |
@@ -2159,8 +2358,8 @@ Ejemplo de respuesta `200` (`ByStatusOut`; valores ilustrativos):
 
 | Verificación | Resultado |
 |---|---|
-| Operaciones en el OpenAPI desplegado | 25 (la 26 y la 27 aún no están desplegadas en esta URL) |
-| Operaciones documentadas | 27 |
-| Permisos contrastados con el código | Sí (`api/sales.py`, `operations.py`, `availability.py`, `sequences.py`, `sales_aggregates.py`, `profitability.py`, `identity.py`) |
-| Esquemas contrastados | Sí (`api/schemas/sales.py`, `api/schemas/sales_aggregates.py`, OpenAPI desplegado) |
+| Operaciones en el OpenAPI desplegado | 25 (de la 26 a la 29 aún no están desplegadas en esta URL) |
+| Operaciones documentadas | 29 |
+| Permisos contrastados con el código | Sí (`api/sales.py`, `operations.py`, `availability.py`, `sequences.py`, `sales_aggregates.py`, `sales_analytics.py`, `profitability.py`, `identity.py`) |
+| Esquemas contrastados | Sí (`api/schemas/sales.py`, `api/schemas/sales_aggregates.py`, `api/schemas/sales_analytics.py`, OpenAPI desplegado) |
 | Verificado | Lista de ventas ordenada por `operation_date` desc, `created_at` desc, `id`; al eliminar una línea las demás conservan su número |
